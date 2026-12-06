@@ -1,3 +1,7 @@
+import coverCoastalBotanicals from '../assets/images/cover_coastal_botanicals_1796529246569.jpg';
+import coverMaterialCraft from '../assets/images/cover_material_craft_1796529248927.jpg';
+import coverNorthernObservatory from '../assets/images/cover_northern_observatory_1796529251861.jpg';
+import coverQuietLight from '../assets/images/cover_quiet_light_1796529250224.jpg';
 import { paginateChapters } from '../lib/readerRules';
 import type { BookPage, BookRecord, NoteFile } from '../types/ebook';
 
@@ -51,7 +55,7 @@ export const SAMPLE_BOOKS: SampleBookBundle[] = [
     format: 'epub',
     description:
       'Spatial essays on limestone courtyards, deep window reveals, and the slow movement of daylight across silent interiors.',
-    coverUrl: '/src/assets/images/cover_quiet_light_1796529250224.jpg',
+    coverUrl: coverQuietLight,
     coverAccent: '#2F5D46',
     filePath: 'library/the-architecture-of-quiet-light.epub',
     fileSizeBytes: 2_480_120,
@@ -100,7 +104,7 @@ export const SAMPLE_BOOKS: SampleBookBundle[] = [
     format: 'pdf',
     description:
       'Field plates and morphological notes documenting salt-tolerant flora, kelp beds, and shoreline lichens across the North Atlantic.',
-    coverUrl: '/src/assets/images/cover_coastal_botanicals_1796529246569.jpg',
+    coverUrl: coverCoastalBotanicals,
     coverAccent: '#1A626A',
     filePath: 'library/atlas-of-coastal-botanicals.pdf',
     fileSizeBytes: 8_940_512,
@@ -144,7 +148,7 @@ export const SAMPLE_BOOKS: SampleBookBundle[] = [
     format: 'mobi',
     description:
       'Winter dispatches from a sub-arctic meridian station recording astrolabe calibrations, auroral stillness, and celestial mechanics.',
-    coverUrl: '/src/assets/images/cover_northern_observatory_1796529251861.jpg',
+    coverUrl: coverNorthernObservatory,
     coverAccent: '#3B4F92',
     filePath: 'library/letters-from-the-northern-observatory.mobi',
     fileSizeBytes: 1_315_840,
@@ -187,7 +191,7 @@ export const SAMPLE_BOOKS: SampleBookBundle[] = [
     format: 'epub',
     description:
       'Conversations with joiners, potters, and papermakers on hand tools, grain direction, and enduring everyday objects.',
-    coverUrl: '/src/assets/images/cover_material_craft_1796529248927.jpg',
+    coverUrl: coverMaterialCraft,
     coverAccent: '#8A432B',
     filePath: 'library/field-notes-on-material-craft.epub',
     fileSizeBytes: 3_120_400,

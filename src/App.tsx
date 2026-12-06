@@ -63,8 +63,14 @@ export default function App() {
     if (!saved) {
       return SAMPLE_BOOKS.map((b) => b.record);
     }
+    const sampleCoverById = new Map(
+      SAMPLE_BOOKS.map((b) => [b.record.id, b.record.coverUrl])
+    );
     return saved.map((book) => ({
       ...book,
+      coverUrl: book.isSample
+        ? (sampleCoverById.get(book.id) ?? book.coverUrl)
+        : book.coverUrl,
       // Any user-imported web book has no stored binary copy across reloads
       requiresRelink: book.storageMode === 'web-path-only',
     }));
