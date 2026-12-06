@@ -1,4 +1,5 @@
 #include "BookManager.h"
+#include "EbookParser.h"
 
 #include <QDateTime>
 #include <QDir>
@@ -108,6 +109,16 @@ QString BookManager::pickCoverAccent(const QString &seed) const {
     return palette.at(static_cast<int>(hash % static_cast<uint>(palette.size())));
 }
 
+QString BookManager::sanitizeFileName(const QString &rawName) const {
+    QString name = rawName;
+    name.replace(QRegularExpression(QStringLiteral("[/\\\\:*?\"<>|%]+")), QStringLiteral("_"));
+    name = name.trimmed();
+    if (name.isEmpty()) {
+        name = QStringLiteral("book");
+    }
+    return name;
+}
+
 void BookManager::rebuildVisibleIndices() {
     beginResetModel();
     m_visibleIndices.clear();
@@ -140,89 +151,280 @@ void BookManager::setFilter(const QString &query, const QString &format) {
     rebuildVisibleIndices();
 }
 
-QStringList BookManager::extractPagesForBook(const BookItem &book) const {
-    QStringList extractedPages;
-    QFile f(book.storedPath);
-    if (f.open(QIODevice::ReadOnly)) {
-        const QByteArray raw = f.read(256 * 1024);
-        QString decoded = QString::fromUtf8(raw);
-        decoded.remove(QRegularExpression(QStringLiteral("<[^>]*>")));
-        decoded.replace(QRegularExpression(QStringLiteral("[^\\x20-\\x7E\\n\\t]+")), QStringLiteral(" "));
-        decoded.replace(QRegularExpression(QStringLiteral("[ \\t]{2,}")), QStringLiteral(" "));
-        decoded = decoded.trimmed();
-        if (decoded.size() > 280) {
-            const int chunk = 950;
-            for (int pos = 0; pos < decoded.size() && extractedPages.size() < 24; pos += chunk) {
-                const QString slice = decoded.mid(pos, chunk).trimmed();
-                if (slice.size() > 40) {
-                    extractedPages.append(slice);
-                }
+QStringList BookManager::extractPagesForBook(BookItem &book, bool *metadataUpdated) {
+    if (metadataUpdated) *metadataUpdated = false;
+
+    QFile file(book.storedPath);
+    if (!file.open(QIODevice::ReadOnly)) {
+        return {
+            QStringLiteral("Unable to open \"%1\" from storage.\n\nExpected path: %2")
+                .arg(book.title, book.storedPath)
+        };
+    }
+
+    const qint64 maxBytes = 128ll * 1024ll * 1024ll;
+    const QByteArray raw = file.read(maxBytes);
+    file.close();
+
+    if (raw.isEmpty()) {
+        return {QStringLiteral("The file \"%1\" is empty.").arg(book.title)};
+    }
+
+    const pustak::ParsedBook parsed = pustak::EbookParser::parseBytes(
+        reinterpret_cast<const uint8_t *>(raw.constData()),
+        static_cast<size_t>(raw.size()),
+        book.format.toStdString(),
+        book.title.toStdString()
+    );
+
+    if (!parsed.title.empty()) {
+        const QString parsedTitle = QString::fromUtf8(parsed.title.data(), static_cast<qsizetype>(parsed.title.size())).trimmed();
+        if (!parsedTitle.isEmpty() && parsedTitle != book.title) {
+            // Upgrade filename-based or placeholder titles to real ebook metadata titles
+            if (book.title.isEmpty() || book.title == QStringLiteral("Imported Book") ||
+                book.title.startsWith(QStringLiteral("msf ")) || book.title.startsWith(QStringLiteral("document "))) {
+                book.title = parsedTitle;
+                if (metadataUpdated) *metadataUpdated = true;
             }
         }
     }
-    if (!extractedPages.isEmpty()) {
-        return extractedPages;
+
+    if (!parsed.author.empty() &&
+        (book.author.isEmpty() || book.author == QStringLiteral("Local Edition"))) {
+        book.author = QString::fromUtf8(parsed.author.data(), static_cast<qsizetype>(parsed.author.size())).trimmed();
+        if (metadataUpdated) *metadataUpdated = true;
     }
-    return {
-        QStringLiteral("%1\n\nFormat: %2  •  %3\nStored at: %4\n\nOpened in Pustak Reader. Swipe left/right or tap Next and Prev to turn pages.")
-            .arg(book.title, book.format.toUpper(), formatFileSize(book.fileSizeBytes), book.storedPath),
-        QStringLiteral("Chapter Notes — %1\n\nCustomize reading fonts, line spacing, paper surface, warm amber filter, and page animations anytime from the Settings icon in the top bar.")
-            .arg(book.title),
-        QStringLiteral("Reading Tools — %1\n\nUse the bottom toolbar to highlight passages, adjust reading brightness, or save individual Markdown (.md) notes linked to this page.")
-            .arg(book.title),
-        QStringLiteral("Cross-Platform Storage — %1\n\n%2")
-            .arg(book.title, storagePolicyDescription())
-    };
+
+    QStringList pages;
+    pages.reserve(static_cast<qsizetype>(parsed.pages.size()));
+    for (const auto &pg : parsed.pages) {
+        const QString qPage = QString::fromUtf8(pg.data(), static_cast<qsizetype>(pg.size())).trimmed();
+        if (!qPage.isEmpty()) {
+            pages.append(qPage);
+        }
+    }
+
+    if (pages.isEmpty()) {
+        const QString err = parsed.errorMessage.empty()
+            ? QStringLiteral("No readable text could be extracted from this file.")
+            : QString::fromUtf8(parsed.errorMessage.data(), static_cast<qsizetype>(parsed.errorMessage.size()));
+        pages.append(QStringLiteral("%1\n\n%2").arg(book.title, err));
+    }
+
+    if (book.totalPages != pages.size()) {
+        book.totalPages = pages.size();
+        book.currentPage = qBound(0, book.currentPage, qMax(0, book.totalPages - 1));
+        if (metadataUpdated) *metadataUpdated = true;
+    }
+
+    return pages;
 }
 
 bool BookManager::importBook(const QUrl &sourceUrl) {
-    const QString localPath = sourceUrl.isLocalFile() ? sourceUrl.toLocalFile() : sourceUrl.toString();
-    const QFileInfo info(localPath);
-    const QString ext = info.suffix().toLower();
-    if (ext != QStringLiteral("epub") && ext != QStringLiteral("pdf") &&
-        ext != QStringLiteral("mobi") && ext != QStringLiteral("prc") &&
-        ext != QStringLiteral("azw") && ext != QStringLiteral("azw3")) {
+    // Build candidate paths in priority order.
+    // On Android, QUrl::toString(QUrl::FullyEncoded) preserves content://...%3A...%2F...
+    // which Qt 6's QAndroidFileEngine opens directly through ContentResolver.
+    QStringList candidates;
+    if (sourceUrl.isLocalFile()) {
+        candidates << sourceUrl.toLocalFile();
+    } else {
+        const QString encoded = sourceUrl.toString(QUrl::FullyEncoded);
+        const QString plain = sourceUrl.toString();
+        if (!encoded.isEmpty()) candidates << encoded;
+        if (!plain.isEmpty() && plain != encoded) candidates << plain;
+        if (!sourceUrl.path().isEmpty() && !candidates.contains(sourceUrl.path())) {
+            candidates << sourceUrl.path();
+        }
+    }
+
+    QFile srcFile;
+    QString openedPath;
+    for (const QString &cand : candidates) {
+        srcFile.setFileName(cand);
+        if (srcFile.open(QIODevice::ReadOnly)) {
+            openedPath = cand;
+            break;
+        }
+    }
+
+    if (!srcFile.isOpen()) {
+        emit importError(QStringLiteral("Could not open the selected file. Please check file permissions and try again."));
         return false;
     }
 
-    QString finalPath = localPath;
-    qint64 fileSize = info.size();
+    // Read header chunk for magic-byte format detection (works even when Android SAF omits .epub/.pdf/.mobi extension)
+    const QByteArray headBytes = srcFile.read(4096);
+    if (headBytes.isEmpty()) {
+        srcFile.close();
+        emit importError(QStringLiteral("The selected file could not be read or is empty."));
+        return false;
+    }
+
+    // Resolve a display name from QFileInfo (queries Android DISPLAY_NAME) or percent-decoded URL tail
+    QString displayName = QFileInfo(openedPath).fileName();
+    if (displayName.isEmpty() || displayName.contains(QLatin1Char('%')) || displayName.contains(QLatin1Char(':'))) {
+        const QString decodedUrl = QUrl::fromPercentEncoding(sourceUrl.toString().toUtf8());
+        const QString tail = decodedUrl.section(QRegularExpression(QStringLiteral("[/:]")), -1);
+        if (!tail.isEmpty() && tail.contains(QLatin1Char('.'))) {
+            displayName = tail;
+        } else if (displayName.isEmpty()) {
+            displayName = tail;
+        }
+    }
+
+    const std::string detectedStd = pustak::EbookParser::detectFormat(
+        reinterpret_cast<const uint8_t *>(headBytes.constData()),
+        static_cast<size_t>(headBytes.size()),
+        displayName.toStdString()
+    );
+    const QString normalizedFormat = QString::fromStdString(detectedStd);
+
+    if (normalizedFormat != QStringLiteral("epub") &&
+        normalizedFormat != QStringLiteral("pdf") &&
+        normalizedFormat != QStringLiteral("mobi")) {
+        srcFile.close();
+        emit importError(QStringLiteral("Unsupported file format. Please choose an EPUB, MOBI, or PDF file."));
+        return false;
+    }
+
+    QFileInfo displayInfo(displayName);
+    QString baseName = displayInfo.completeBaseName();
+    if (baseName.isEmpty() || baseName.startsWith(QStringLiteral("msf:")) || baseName.startsWith(QStringLiteral("document:"))) {
+        baseName = QStringLiteral("book_%1").arg(QDateTime::currentDateTimeUtc().toString(QStringLiteral("yyyyMMdd_hhmmss")));
+    }
+    const QString safeFileName = sanitizeFileName(baseName) + QLatin1Char('.') + normalizedFormat;
+
+    QString finalPath = openedPath;
+    qint64 fileSize = 0;
 
 #if !defined(Q_OS_WASM)
     const QString targetDir = resolveDestinationDirectory();
-    QDir().mkpath(targetDir);
-    const QString destPath = targetDir + QLatin1Char('/') + info.fileName();
-    if (QFileInfo(localPath) != QFileInfo(destPath)) {
-        QFile::remove(destPath);
-        if (!QFile::copy(localPath, destPath)) {
+    if (!QDir().mkpath(targetDir)) {
+        srcFile.close();
+        emit importError(QStringLiteral("Unable to create library folder at %1.").arg(targetDir));
+        return false;
+    }
+
+    QString destPath = targetDir + QLatin1Char('/') + safeFileName;
+    const bool isSameLocalFile = sourceUrl.isLocalFile() &&
+        !QFileInfo(openedPath).canonicalFilePath().isEmpty() &&
+        QFileInfo(openedPath).canonicalFilePath() == QFileInfo(destPath).canonicalFilePath();
+
+    if (isSameLocalFile) {
+        srcFile.close();
+        finalPath = destPath;
+        fileSize = QFileInfo(destPath).size();
+    } else {
+        // Avoid overwriting a different book with the same filename
+        if (QFileInfo::exists(destPath)) {
+            const QString uniqueTag = QUuid::createUuid().toString(QUuid::Id128).left(6);
+            destPath = targetDir + QLatin1Char('/') + sanitizeFileName(baseName) + QLatin1Char('_') + uniqueTag + QLatin1Char('.') + normalizedFormat;
+        }
+
+        QFile destFile(destPath);
+        if (!destFile.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+            srcFile.close();
+            emit importError(QStringLiteral("Unable to save book copy into %1.").arg(targetDir));
             return false;
         }
+
+        qint64 totalWritten = 0;
+        if (destFile.write(headBytes) != headBytes.size()) {
+            destFile.close();
+            QFile::remove(destPath);
+            srcFile.close();
+            emit importError(QStringLiteral("Failed while writing book data to storage."));
+            return false;
+        }
+        totalWritten += headBytes.size();
+
+        QByteArray chunk;
+        while (true) {
+            chunk = srcFile.read(65536);
+            if (chunk.isEmpty()) break;
+            if (destFile.write(chunk) != chunk.size()) {
+                destFile.close();
+                QFile::remove(destPath);
+                srcFile.close();
+                emit importError(QStringLiteral("Failed while copying book to app storage."));
+                return false;
+            }
+            totalWritten += chunk.size();
+        }
+
+        destFile.flush();
+        destFile.close();
+        srcFile.close();
+
+        finalPath = destPath;
+        fileSize = totalWritten;
     }
-    finalPath = destPath;
-    fileSize = QFileInfo(destPath).size();
+#else
+    fileSize = srcFile.size();
+    srcFile.close();
 #endif
 
-    const QString normalizedFormat =
-        (ext == QStringLiteral("prc") || ext == QStringLiteral("azw") || ext == QStringLiteral("azw3"))
-            ? QStringLiteral("mobi")
-            : ext;
-
-    QString cleanTitle = info.completeBaseName();
+    QString cleanTitle = baseName;
     cleanTitle.replace(QLatin1Char('_'), QLatin1Char(' '));
     cleanTitle.replace(QLatin1Char('-'), QLatin1Char(' '));
+    cleanTitle = cleanTitle.trimmed();
+    if (cleanTitle.isEmpty() || cleanTitle.startsWith(QStringLiteral("book 20"))) {
+        cleanTitle = QStringLiteral("Imported Book");
+    }
 
     BookItem item{
         QUuid::createUuid().toString(QUuid::WithoutBraces),
-        cleanTitle.trimmed().isEmpty() ? info.fileName() : cleanTitle.trimmed(),
+        cleanTitle,
         QStringLiteral("Local Edition"),
         normalizedFormat,
         finalPath,
         pickCoverAccent(cleanTitle),
         fileSize,
         0,
-        4
+        1
     };
-    item.totalPages = qMax(1, static_cast<int>(extractPagesForBook(item).size()));
+
+    // Parse real title, author, and readable text pages immediately
+    QFile verifyFile(finalPath);
+    if (verifyFile.open(QIODevice::ReadOnly)) {
+        const QByteArray fullRaw = verifyFile.read(128ll * 1024ll * 1024ll);
+        verifyFile.close();
+        const pustak::ParsedBook parsed = pustak::EbookParser::parseBytes(
+            reinterpret_cast<const uint8_t *>(fullRaw.constData()),
+            static_cast<size_t>(fullRaw.size()),
+            normalizedFormat.toStdString(),
+            cleanTitle.toStdString()
+        );
+
+        if (!parsed.title.empty()) {
+            const QString parsedTitle = QString::fromUtf8(parsed.title.data(), static_cast<qsizetype>(parsed.title.size())).trimmed();
+            if (!parsedTitle.isEmpty()) {
+                item.title = parsedTitle;
+                item.coverAccent = pickCoverAccent(parsedTitle);
+            }
+        }
+        if (!parsed.author.empty()) {
+            const QString parsedAuthor = QString::fromUtf8(parsed.author.data(), static_cast<qsizetype>(parsed.author.size())).trimmed();
+            if (!parsedAuthor.isEmpty()) {
+                item.author = parsedAuthor;
+            }
+        }
+
+        QStringList pages;
+        pages.reserve(static_cast<qsizetype>(parsed.pages.size()));
+        for (const auto &pg : parsed.pages) {
+            const QString qPage = QString::fromUtf8(pg.data(), static_cast<qsizetype>(pg.size())).trimmed();
+            if (!qPage.isEmpty()) pages.append(qPage);
+        }
+        if (pages.isEmpty()) {
+            const QString err = parsed.errorMessage.empty()
+                ? QStringLiteral("No readable text could be extracted from this book.")
+                : QString::fromUtf8(parsed.errorMessage.data(), static_cast<qsizetype>(parsed.errorMessage.size()));
+            pages.append(QStringLiteral("%1\n\n%2").arg(item.title, err));
+        }
+        item.totalPages = pages.size();
+        m_pageCache.insert(item.id, pages);
+    }
 
     m_books.prepend(item);
     rebuildVisibleIndices();
@@ -235,6 +437,7 @@ bool BookManager::removeBook(const QString &bookId) {
         if (m_books[i].id == bookId) {
             m_lastRemoved = m_books[i];
             m_hasUndo = true;
+            m_pageCache.remove(bookId);
             m_books.removeAt(i);
             rebuildVisibleIndices();
             emit undoChanged();
@@ -299,10 +502,28 @@ QVariantMap BookManager::getBookById(const QString &bookId) const {
     return {};
 }
 
-QStringList BookManager::loadBookPages(const QString &bookId) const {
-    for (const auto &book : m_books) {
-        if (book.id == bookId) {
-            return extractPagesForBook(book);
+QStringList BookManager::loadBookPages(const QString &bookId) {
+    if (m_pageCache.contains(bookId)) {
+        return m_pageCache.value(bookId);
+    }
+
+    for (int i = 0; i < m_books.size(); ++i) {
+        if (m_books[i].id == bookId) {
+            bool updated = false;
+            const QStringList pages = extractPagesForBook(m_books[i], &updated);
+            m_pageCache.insert(bookId, pages);
+            if (updated) {
+                const int visibleRow = m_visibleIndices.indexOf(i);
+                if (visibleRow >= 0) {
+                    emit dataChanged(
+                        index(visibleRow),
+                        index(visibleRow),
+                        {TitleRole, AuthorRole, CurrentPageRole, TotalPagesRole, ProgressPercentRole}
+                    );
+                }
+                saveIndexMetadata();
+            }
+            return pages;
         }
     }
     return {QStringLiteral("Select a book from your library to begin reading.")};

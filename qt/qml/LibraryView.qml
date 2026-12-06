@@ -13,6 +13,7 @@ Item {
     property bool mobileSearchOpen: false
     property bool hasUndoBanner: false
     property string undoBookTitle: ""
+    property string importErrorText: ""
 
     signal openBook(var bookData)
 
@@ -29,13 +30,28 @@ Item {
             libraryRoot.undoBookTitle = t
             libraryRoot.hasUndoBanner = t.length > 0
         }
+        function onImportError(message) {
+            libraryRoot.importErrorText = message
+        }
     }
 
     FileDialog {
         id: importDialog
         title: qsTr("Load EPUB, MOBI, or PDF Book")
-        nameFilters: [qsTr("Ebooks (*.epub *.pdf *.mobi *.prc *.azw *.azw3)")]
-        onAccepted: bookManager.importBook(selectedFile)
+        fileMode: FileDialog.OpenFile
+        nameFilters: Qt.platform.os === "android"
+            ? [qsTr("All files (*)")]
+            : [qsTr("Ebooks (*.epub *.pdf *.mobi *.prc *.azw *.azw3)"), qsTr("All files (*)")]
+        onAccepted: {
+            libraryRoot.importErrorText = ""
+            var target = selectedFile
+            if ((!target || String(target).length === 0) && selectedFiles && selectedFiles.length > 0) {
+                target = selectedFiles[0]
+            }
+            if (target && String(target).length > 0) {
+                bookManager.importBook(target)
+            }
+        }
     }
 
     // Two-row View Mode dropdown popup for mobile (Book Format + Books Per Row)
@@ -428,6 +444,51 @@ Item {
                                 onClicked: libraryRoot.formatFilter = modelData.id
                             }
                         }
+                    }
+                }
+            }
+        }
+
+        // Import Error Banner
+        Rectangle {
+            visible: libraryRoot.importErrorText.length > 0
+            Layout.fillWidth: true
+            implicitHeight: Math.max(48, errRow.implicitHeight + 16)
+            radius: 16
+            color: libraryRoot.theme.surfaceHigh
+            border.width: 1
+            border.color: "#c85a4a"
+
+            RowLayout {
+                id: errRow
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.leftMargin: 14
+                anchors.rightMargin: 10
+                spacing: 10
+
+                Text {
+                    text: libraryRoot.importErrorText
+                    color: libraryRoot.theme.onSurface
+                    font.pixelSize: 13
+                    wrapMode: Text.WordWrap
+                    Layout.fillWidth: true
+                }
+
+                Item {
+                    width: 32
+                    height: 32
+                    M3Icon {
+                        anchors.centerIn: parent
+                        name: "close"
+                        iconColor: libraryRoot.theme.onSurfaceVariant
+                        width: 16
+                        height: 16
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        onClicked: libraryRoot.importErrorText = ""
                     }
                 }
             }

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QAbstractListModel>
+#include <QHash>
 #include <QStringList>
 #include <QUrl>
 #include <QVariantList>
@@ -65,7 +66,7 @@ public:
     Q_INVOKABLE void clearUndo();
     Q_INVOKABLE void updateProgress(const QString &bookId, int page);
     Q_INVOKABLE QVariantMap getBookById(const QString &bookId) const;
-    Q_INVOKABLE QStringList loadBookPages(const QString &bookId) const;
+    Q_INVOKABLE QStringList loadBookPages(const QString &bookId);
 
     Q_INVOKABLE void addHighlight(const QString &bookId, int pageNumber, const QString &excerpt, const QString &color);
     Q_INVOKABLE void removeHighlight(const QString &highlightId);
@@ -75,12 +76,14 @@ signals:
     void countChanged();
     void highlightsChanged();
     void undoChanged();
+    void importError(const QString &message);
 
 private:
     QString resolveDestinationDirectory() const;
     QString formatFileSize(qint64 bytes) const;
     QString pickCoverAccent(const QString &seed) const;
-    QStringList extractPagesForBook(const BookItem &book) const;
+    QString sanitizeFileName(const QString &rawName) const;
+    QStringList extractPagesForBook(BookItem &book, bool *metadataUpdated = nullptr);
     void rebuildVisibleIndices();
     void saveIndexMetadata() const;
     void loadIndexMetadata();
@@ -91,6 +94,7 @@ private:
     QVector<int> m_visibleIndices;
     QString m_filterQuery;
     QString m_filterFormat = QStringLiteral("all");
+    QHash<QString, QStringList> m_pageCache;
     QVector<HighlightItem> m_highlights;
     BookItem m_lastRemoved;
     bool m_hasUndo = false;

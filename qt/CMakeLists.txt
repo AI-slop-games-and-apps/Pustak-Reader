@@ -8,11 +8,14 @@ set(CMAKE_AUTOMOC ON)
 include(GNUInstallDirs)
 
 find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Quick QuickControls2)
+find_package(ZLIB QUIET)
 
 qt_standard_project_setup(REQUIRES 6.5)
 
 qt_add_executable(pustak-reader
     src/main.cpp
+    src/EbookParser.h
+    src/EbookParser.cpp
     src/BookManager.h
     src/BookManager.cpp
     src/NotesManager.h
@@ -41,6 +44,12 @@ target_link_libraries(pustak-reader PRIVATE
     Qt6::Quick
     Qt6::QuickControls2
 )
+
+if(ZLIB_FOUND)
+    target_link_libraries(pustak-reader PRIVATE ZLIB::ZLIB)
+else()
+    target_link_libraries(pustak-reader PRIVATE z)
+endif()
 
 set_target_properties(pustak-reader PROPERTIES
     MACOSX_BUNDLE TRUE
