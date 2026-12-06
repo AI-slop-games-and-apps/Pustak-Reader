@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Pustak Reader
+Comment=Material Design 3 Ebook Reader for EPUB, MOBI, and PDF
+Exec=pustak-reader %F
+Icon=pustak-reader
+Terminal=false
+Categories=Office;Viewer;Qt;
+MimeType=application/epub+zip;application/pdf;application/x-mobipocket-ebook;
+StartupNotify=true

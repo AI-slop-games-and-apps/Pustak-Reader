@@ -1,0 +1,5 @@
+pustak-reader (1.0.0-1) unstable; urgency=medium
+
+  * Initial Debian release of Pustak Reader (Qt 6 / QML Material 3 ebook reader).
+
+ -- Pustak Reader Maintainers <maintainers@pustakreader.app>  Sun, 06 Dec 2026 00:00:00 +0000

@@ -1,0 +1,8 @@
+{
+  "name": "Folio Reader",
+  "description": "Material Design 3 cross-platform ebook reader supporting EPUB, MOBI, and PDF with adaptive two-page spreads, toggleable page-turn animations, highlighting, separate-file notes, and Qt 6 QML export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

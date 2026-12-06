@@ -1,0 +1,1440 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  BookOpen,
+  ChevronLeft,
+  ChevronRight,
+  Columns2,
+  Download,
+  FileText,
+  Highlighter,
+  List,
+  Moon,
+  Plus,
+  Settings,
+  Square,
+  StickyNote,
+  Sun,
+  SunMedium,
+  Trash2,
+  X,
+} from 'lucide-react';
+import {
+  downloadAllNotesAsSeparateFilesZip,
+  downloadSeparateNoteFile,
+} from '../lib/fileExports';
+import {
+  computeVisiblePageIndices,
+  detectSpreadMode,
+  stepPageIndex,
+} from '../lib/readerRules';
+import {
+  classifyGestureAxis,
+  computePageTurnVisuals,
+  computeSwipeProgress,
+  shouldCommitSwipe,
+  type GestureAxis,
+  type SwipeDirection,
+} from '../lib/swipePhysics';
+import type {
+  BookPage,
+  BookRecord,
+  Highlight,
+  HighlightColor,
+  NoteFile,
+  PaperTheme,
+  ReaderSettings,
+  ReadingFont,
+} from '../types/ebook';
+
+interface BookReaderViewProps {
+  book: BookRecord;
+  pages: BookPage[];
+  allBooks: BookRecord[];
+  settings: ReaderSettings;
+  highlights: Highlight[];
+  notes: NoteFile[];
+  onBackToLibrary: () => void;
+  onPageChange: (nextPage: number) => void;
+  onUpdateSettings: (patch: Partial<ReaderSettings>) => void;
+  onOpenSettings: () => void;
+  onAddHighlight: (
+    pageNumber: number,
+    paragraphIndex: number,
+    excerpt: string,
+    color: HighlightColor
+  ) => void;
+  onRemoveHighlight: (highlightId: string) => void;
+  onCreateNote: (pageNumber: number, content: string, quote?: string) => void;
+  onDeleteNote: (noteId: string) => void;
+}
+
+const PAPER_STYLES: Record<
+  PaperTheme,
+  { bg: string; fg: string; muted: string; border: string; gutter: string }
+> = {
+  alabaster: {
+    bg: '#fcfaf6',
+    fg: '#1e1c1a',
+    muted: '#6b655d',
+    border: '#e5dfd5',
+    gutter: 'rgba(28, 25, 23, 0.08)',
+  },
+  sepia: {
+    bg: '#f5ecd9',
+    fg: '#33291e',
+    muted: '#73614d',
+    border: '#dfd0b6',
+    gutter: 'rgba(51, 41, 30, 0.10)',
+  },
+  'sage-paper': {
+    bg: '#eef3ee',
+    fg: '#1c261f',
+    muted: '#536257',
+    border: '#d3dfd4',
+    gutter: 'rgba(28, 38, 31, 0.09)',
+  },
+  'night-slate': {
+    bg: '#191e23',
+    fg: '#dce3ea',
+    muted: '#94a0ad',
+    border: '#2d353e',
+    gutter: 'rgba(0, 0, 0, 0.42)',
+  },
+  'oled-black': {
+    bg: '#090a0b',
+    fg: '#d4d8dc',
+    muted: '#878e96',
+    border: '#22262b',
+    gutter: 'rgba(255, 255, 255, 0.08)',
+  },
+};
+
+const FONT_CLASS_MAP: Record<ReadingFont, string> = {
+  lora: 'font-book-lora',
+  source: 'font-book-source',
+  sans: 'font-book-sans',
+  atkinson: 'font-book-atkinson',
+  mono: 'font-book-mono',
+};
+
+const HIGHLIGHT_SWATCHES: Array<{
+  id: HighlightColor;
+  label: string;
+  bgClass: string;
+  dotColor: string;
+}> = [
+  {
+    id: 'amber',
+    label: 'Amber',
+    bgClass: 'bg-amber-300/45 dark:bg-amber-400/28',
+    dotColor: '#f59e0b',
+  },
+  {
+    id: 'mint',
+    label: 'Mint',
+    bgClass: 'bg-emerald-300/40 dark:bg-emerald-400/25',
+    dotColor: '#10b981',
+  },
+  {
+    id: 'sky',
+    label: 'Sky',
+    bgClass: 'bg-sky-300/40 dark:bg-sky-400/25',
+    dotColor: '#0ea5e9',
+  },
+  {
+    id: 'rose',
+    label: 'Rose',
+    bgClass: 'bg-rose-300/40 dark:bg-rose-400/25',
+    dotColor: '#f43f5e',
+  },
+];
+
+export function BookReaderView({
+  book,
+  pages,
+  allBooks,
+  settings,
+  highlights,
+  notes,
+  onBackToLibrary,
+  onPageChange,
+  onUpdateSettings,
+  onOpenSettings,
+  onAddHighlight,
+  onRemoveHighlight,
+  onCreateNote,
+  onDeleteNote,
+}: BookReaderViewProps) {
+  const [viewport, setViewport] = useState(() => ({
+    width: typeof window !== 'undefined' ? window.innerWidth : 1440,
+    height: typeof window !== 'undefined' ? window.innerHeight : 900,
+  }));
+  const [turnDirection, setTurnDirection] = useState<'next' | 'prev' | null>(null);
+  const [turnTick, setTurnTick] = useState(0);
+  const [highlightMode, setHighlightMode] = useState(false);
+  const [highlightColor, setHighlightColor] = useState<HighlightColor>('amber');
+  const [showToc, setShowToc] = useState(false);
+  const [showNotesDrawer, setShowNotesDrawer] = useState(false);
+  const [showBrightnessPopover, setShowBrightnessPopover] = useState(false);
+  const [draftNoteText, setDraftNoteText] = useState('');
+  const [draftQuote, setDraftQuote] = useState('');
+  const [noteFormError, setNoteFormError] = useState<string | null>(null);
+  const [notePageTarget, setNotePageTarget] = useState(book.currentPage);
+  const noteInputRef = useRef<HTMLTextAreaElement | null>(null);
+  const stageContainerRef = useRef<HTMLDivElement | null>(null);
+  const settleTimerRef = useRef<number | null>(null);
+
+  // Interactive page-swipe state (for phone/touch physical page turn feel)
+  const gestureRef = useRef<{
+    active: boolean;
+    pointerId: number | null;
+    startX: number;
+    startY: number;
+    lastX: number;
+    lastTime: number;
+    velocity: number;
+    axis: GestureAxis;
+  }>({
+    active: false,
+    pointerId: null,
+    startX: 0,
+    startY: 0,
+    lastX: 0,
+    lastTime: 0,
+    velocity: 0,
+    axis: 'pending',
+  });
+
+  const [swipeState, setSwipeState] = useState<{
+    phase: 'idle' | 'dragging' | 'settling';
+    direction: SwipeDirection;
+    progress: number;
+    targetPageIndex: number | null;
+    atBoundary: boolean;
+  }>({
+    phase: 'idle',
+    direction: null,
+    progress: 0,
+    targetPageIndex: null,
+    atBoundary: false,
+  });
+
+  useEffect(() => {
+    return () => {
+      if (settleTimerRef.current !== null) {
+        window.clearTimeout(settleTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Track window dimensions for automatic 2-page vs 1-page spread
+  useEffect(() => {
+    const handleResize = () => {
+      setViewport({ width: window.innerWidth, height: window.innerHeight });
+    };
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
+  const spreadMode = useMemo(
+    () =>
+      detectSpreadMode(
+        viewport.width,
+        viewport.height,
+        settings.autoTwoPageByWindowShape,
+        settings.manualSpreadMode
+      ),
+    [
+      viewport.width,
+      viewport.height,
+      settings.autoTwoPageByWindowShape,
+      settings.manualSpreadMode,
+    ]
+  );
+
+  const visibleIndices = useMemo(
+    () => computeVisiblePageIndices(book.currentPage, pages.length, spreadMode),
+    [book.currentPage, pages.length, spreadMode]
+  );
+
+  useEffect(() => {
+    setNotePageTarget(visibleIndices[0] ?? book.currentPage);
+  }, [book.currentPage, visibleIndices]);
+
+  const navigatePage = useCallback(
+    (direction: 'next' | 'prev') => {
+      const target = stepPageIndex(
+        book.currentPage,
+        pages.length,
+        spreadMode,
+        direction
+      );
+      if (target !== book.currentPage) {
+        setTurnDirection(direction);
+        setTurnTick((t) => t + 1);
+        onPageChange(target);
+      }
+    },
+    [book.currentPage, pages.length, spreadMode, onPageChange]
+  );
+
+  // Keyboard navigation (Left/Right arrows, PageUp/PageDown)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'TEXTAREA' || tag === 'INPUT') return;
+      if (e.key === 'ArrowRight' || e.key === 'PageDown') {
+        e.preventDefault();
+        navigatePage('next');
+      } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
+        e.preventDefault();
+        navigatePage('prev');
+      } else if (e.key === 'Escape') {
+        setShowToc(false);
+        setShowNotesDrawer(false);
+        setShowBrightnessPopover(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [navigatePage]);
+
+  const paper = PAPER_STYLES[settings.paperTheme] ?? PAPER_STYLES.alabaster;
+  const fontClass = FONT_CLASS_MAP[settings.fontFamily] ?? 'font-book-lora';
+  const marginClass =
+    settings.pageMargins === 'compact'
+      ? 'px-5 py-6 sm:px-7 sm:py-7'
+      : settings.pageMargins === 'wide'
+        ? 'px-8 py-9 sm:px-14 sm:py-11'
+        : 'px-6 py-7 sm:px-10 sm:py-9';
+
+  const canGoPrev = visibleIndices[0] > 0;
+  const canGoNext =
+    visibleIndices[visibleIndices.length - 1] < Math.max(0, pages.length - 1);
+
+  const pageLabel =
+    visibleIndices.length === 2
+      ? `Pages ${visibleIndices[0] + 1}–${visibleIndices[1] + 1} of ${pages.length}`
+      : `Page ${(visibleIndices[0] ?? 0) + 1} of ${pages.length}`;
+
+  const currentChapterTitle =
+    pages[visibleIndices[0] ?? 0]?.chapterTitle ?? book.title;
+
+  const animationClass = useMemo(() => {
+    if (!settings.pageAnimationEnabled || !turnDirection || turnTick === 0) {
+      return '';
+    }
+    if (settings.pageAnimationStyle === 'curl') {
+      return turnDirection === 'next'
+        ? 'animate-page-curl-next'
+        : 'animate-page-curl-prev';
+    }
+    if (settings.pageAnimationStyle === 'slide') {
+      return turnDirection === 'next'
+        ? 'animate-page-slide-next'
+        : 'animate-page-slide-prev';
+    }
+    return 'animate-page-fade';
+  }, [
+    settings.pageAnimationEnabled,
+    settings.pageAnimationStyle,
+    turnDirection,
+    turnTick,
+  ]);
+
+  const handleStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!settings.swipePageTurnEnabled) return;
+    if (showToc || showNotesDrawer || showBrightnessPopover) return;
+    if (swipeState.phase === 'settling') return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+
+    const targetEl = e.target as HTMLElement | null;
+    if (targetEl?.closest('button, a, input, textarea, select')) return;
+
+    const now = performance.now();
+    gestureRef.current = {
+      active: true,
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      lastX: e.clientX,
+      lastTime: now,
+      velocity: 0,
+      axis: 'pending',
+    };
+  };
+
+  const handleStagePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const g = gestureRef.current;
+    if (!g.active || g.pointerId !== e.pointerId) return;
+
+    const dx = e.clientX - g.startX;
+    const dy = e.clientY - g.startY;
+
+    if (g.axis === 'pending') {
+      const nextAxis = classifyGestureAxis(dx, dy, 12);
+      if (nextAxis === 'vertical') {
+        g.active = false;
+        return;
+      }
+      if (nextAxis === 'pending') return;
+      g.axis = 'horizontal';
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore capture failure on synthetic events
+      }
+    }
+
+    const now = performance.now();
+    const dt = Math.max(now - g.lastTime, 1);
+    g.velocity = (e.clientX - g.lastX) / dt;
+    g.lastX = e.clientX;
+    g.lastTime = now;
+
+    const width = stageContainerRef.current?.clientWidth || viewport.width;
+    const { direction, progress, atBoundary } = computeSwipeProgress(
+      dx,
+      width,
+      canGoNext,
+      canGoPrev
+    );
+
+    const currentIndex = visibleIndices[0] ?? 0;
+    const step = spreadMode === 'double' ? 2 : 1;
+    const targetPageIndex =
+      direction === 'next' && canGoNext
+        ? Math.min(pages.length - 1, currentIndex + step)
+        : direction === 'prev' && canGoPrev
+          ? Math.max(0, currentIndex - step)
+          : null;
+
+    setSwipeState({
+      phase: 'dragging',
+      direction,
+      progress,
+      targetPageIndex,
+      atBoundary,
+    });
+  };
+
+  const finishSwipeGesture = (e: React.PointerEvent<HTMLDivElement>, cancelled = false) => {
+    const g = gestureRef.current;
+    if (!g.active || g.pointerId !== e.pointerId) return;
+    g.active = false;
+    g.pointerId = null;
+
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Ignore release errors
+    }
+
+    if (g.axis !== 'horizontal' || swipeState.phase !== 'dragging') {
+      return;
+    }
+
+    const willCommit =
+      !cancelled &&
+      shouldCommitSwipe(
+        swipeState.progress,
+        g.velocity,
+        swipeState.direction,
+        canGoNext,
+        canGoPrev
+      );
+
+    if (spreadMode === 'double') {
+      setSwipeState({
+        phase: 'idle',
+        direction: null,
+        progress: 0,
+        targetPageIndex: null,
+        atBoundary: false,
+      });
+      if (willCommit && swipeState.direction) {
+        navigatePage(swipeState.direction);
+      }
+      return;
+    }
+
+    const targetPage = swipeState.targetPageIndex;
+    setSwipeState((prev) => ({
+      ...prev,
+      phase: 'settling',
+      progress: willCommit ? 1 : 0,
+    }));
+
+    if (settleTimerRef.current !== null) {
+      window.clearTimeout(settleTimerRef.current);
+    }
+
+    const durationMs = willCommit ? 270 : 220;
+    settleTimerRef.current = window.setTimeout(() => {
+      settleTimerRef.current = null;
+      if (willCommit && targetPage !== null) {
+        // Commit page silently so keyframe animation does not double-play
+        setTurnDirection(null);
+        onPageChange(targetPage);
+      }
+      setSwipeState({
+        phase: 'idle',
+        direction: null,
+        progress: 0,
+        targetPageIndex: null,
+        atBoundary: false,
+      });
+    }, durationMs);
+  };
+
+  const handleParagraphInteract = (
+    pageNumber: number,
+    paragraphIndex: number,
+    paragraphText: string
+  ) => {
+    if (!highlightMode) return;
+
+    const existing = highlights.find(
+      (h) => h.pageNumber === pageNumber && h.paragraphIndex === paragraphIndex
+    );
+    if (existing) {
+      onRemoveHighlight(existing.id);
+      return;
+    }
+
+    const selection = window.getSelection()?.toString().trim();
+    const excerpt =
+      selection && selection.length > 4 && paragraphText.includes(selection)
+        ? selection
+        : paragraphText.slice(0, 180);
+
+    onAddHighlight(pageNumber, paragraphIndex, excerpt, highlightColor);
+  };
+
+  const handleNoteSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = draftNoteText.trim();
+    if (!trimmed) {
+      setNoteFormError('Write a note before saving the separate file.');
+      return;
+    }
+    setNoteFormError(null);
+    onCreateNote(notePageTarget, trimmed, draftQuote.trim() || undefined);
+    setDraftNoteText('');
+    setDraftQuote('');
+  };
+
+  const brightnessDimOpacity = Math.max(0, (100 - settings.brightness) / 100) * 0.72;
+
+  const renderPageColumn = (pageIndex: number, side: 'left' | 'right' | 'single') => {
+    const page = pages[pageIndex];
+    if (!page) return null;
+
+    const pageHighlights = highlights.filter((h) => h.pageNumber === pageIndex);
+    const pageNotesCount = notes.filter((n) => n.pageNumber === pageIndex).length;
+
+    return (
+      <article
+        key={`${pageIndex}`}
+        aria-label={`Page ${pageIndex + 1}`}
+        style={{
+          backgroundColor: paper.bg,
+          color: paper.fg,
+          borderColor: paper.border,
+        }}
+        className={`relative flex min-h-[540px] sm:min-h-[620px] flex-1 flex-col justify-between ${marginClass} ${
+          side === 'left'
+            ? 'rounded-l-[22px] border-y border-l'
+            : side === 'right'
+              ? 'rounded-r-[22px] border-y border-r'
+              : 'rounded-[22px] border shadow-sm'
+        }`}
+      >
+        {/* Subtle book spine shadow for 2-page spread */}
+        {side === 'left' && (
+          <div
+            aria-hidden="true"
+            style={{
+              background: `linear-gradient(to left, ${paper.gutter}, transparent)`,
+            }}
+            className="pointer-events-none absolute inset-y-0 right-0 w-8"
+          />
+        )}
+        {side === 'right' && (
+          <div
+            aria-hidden="true"
+            style={{
+              background: `linear-gradient(to right, ${paper.gutter}, transparent)`,
+            }}
+            className="pointer-events-none absolute inset-y-0 left-0 w-8"
+          />
+        )}
+
+        {/* Running Header */}
+        <div
+          style={{ color: paper.muted }}
+          className="mb-5 flex items-center justify-between text-[11px] tracking-wider uppercase"
+        >
+          <span className="truncate max-w-[75%]">
+            {side === 'left' ? book.title : page.chapterTitle}
+          </span>
+          {pageNotesCount > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setNotePageTarget(pageIndex);
+                setShowNotesDrawer(true);
+              }}
+              className="inline-flex items-center gap-1 font-medium text-[var(--m3-primary)] hover:underline shrink-0"
+            >
+              <StickyNote className="h-3 w-3" aria-hidden="true" />
+              {pageNotesCount} {pageNotesCount === 1 ? 'note' : 'notes'}
+            </button>
+          )}
+        </div>
+
+        {/* Page Body: Rendered PDF image OR Reflowable Book Prose */}
+        <div className="flex-1">
+          {page.pdfImageDataUrl ? (
+            <div className="space-y-4">
+              <img
+                src={page.pdfImageDataUrl}
+                alt={`PDF page ${pageIndex + 1} of ${book.title}`}
+                className="mx-auto max-h-[540px] w-auto rounded-lg border border-black/10 object-contain shadow-xs"
+              />
+              {highlightMode && page.paragraphs.length > 0 && (
+                <div className="rounded-xl border border-dashed border-[var(--m3-outline-variant)] p-3 text-xs space-y-1.5">
+                  <p style={{ color: paper.muted }} className="font-semibold">
+                    Extracted PDF text (click to highlight):
+                  </p>
+                  {page.paragraphs.slice(0, 3).map((para, pIdx) => {
+                    const hl = pageHighlights.find((h) => h.paragraphIndex === pIdx);
+                    const hlBg = hl
+                      ? HIGHLIGHT_SWATCHES.find((s) => s.id === hl.color)?.bgClass ?? ''
+                      : '';
+                    return (
+                      <button
+                        key={pIdx}
+                        type="button"
+                        onClick={() => handleParagraphInteract(pageIndex, pIdx, para)}
+                        className={`block w-full rounded px-2 py-1 text-left transition-colors hover:bg-black/5 ${hlBg}`}
+                      >
+                        {para}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className={fontClass}>
+              {page.heading && (
+                <header className="mb-6 border-b pb-4" style={{ borderColor: paper.border }}>
+                  <h2 className="text-2xl sm:text-[26px] font-semibold leading-tight tracking-tight [text-wrap:balance]">
+                    {page.heading}
+                  </h2>
+                  {page.subheading && (
+                    <p
+                      style={{ color: paper.muted }}
+                      className="mt-2 font-ui text-[11px] font-medium tracking-widest uppercase"
+                    >
+                      {page.subheading}
+                    </p>
+                  )}
+                </header>
+              )}
+
+              <div className="space-y-4">
+                {page.paragraphs.map((para, pIdx) => {
+                  const hl = pageHighlights.find((h) => h.paragraphIndex === pIdx);
+                  const swatch = hl
+                    ? HIGHLIGHT_SWATCHES.find((s) => s.id === hl.color)
+                    : null;
+
+                  return (
+                    <div key={pIdx} className="group/para relative">
+                      <p
+                        onClick={() => handleParagraphInteract(pageIndex, pIdx, para)}
+                        style={{
+                          fontSize: `${settings.fontSize}px`,
+                          lineHeight: settings.lineHeight,
+                          textAlign: settings.textAlign,
+                        }}
+                        className={`rounded-lg px-1.5 py-0.5 -mx-1.5 transition-colors ${
+                          highlightMode
+                            ? 'cursor-pointer hover:bg-[var(--m3-primary-container)]/35'
+                            : ''
+                        } ${swatch ? swatch.bgClass : ''}`}
+                      >
+                        {para}
+                      </p>
+
+                      {hl && (
+                        <div className="mt-1 flex items-center gap-3 text-[11px] font-ui">
+                          <span style={{ color: paper.muted }}>
+                            Highlighted ({swatch?.label})
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setNotePageTarget(pageIndex);
+                              setDraftQuote(hl.excerpt);
+                              setShowNotesDrawer(true);
+                              setTimeout(() => noteInputRef.current?.focus(), 60);
+                            }}
+                            className="font-semibold text-[var(--m3-primary)] hover:underline"
+                          >
+                            Add note file
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onRemoveHighlight(hl.id)}
+                            className="text-red-600 dark:text-red-400 hover:underline"
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Page Footer */}
+        <footer
+          style={{ color: paper.muted }}
+          className="mt-6 flex items-center justify-between pt-3 text-xs tabular-nums"
+        >
+          <span>{book.format.toUpperCase()}</span>
+          <span>{pageIndex + 1}</span>
+        </footer>
+      </article>
+    );
+  };
+
+  return (
+    <div
+      data-testid="book-reader-view"
+      data-spread-mode={spreadMode}
+      data-animation-enabled={String(settings.pageAnimationEnabled)}
+      data-swipe-enabled={String(settings.swipePageTurnEnabled)}
+      className="relative flex min-h-screen flex-col bg-[var(--m3-surface)] text-[var(--m3-on-surface)]"
+    >
+      {/* Brightness & Warm Night Filter Overlay (pointer-events-none so all controls remain clickable) */}
+      <div
+        data-testid="brightness-overlay"
+        aria-hidden="true"
+        style={{
+          opacity: brightnessDimOpacity,
+          backgroundColor: '#000000',
+        }}
+        className="pointer-events-none fixed inset-0 z-40 transition-opacity duration-150"
+      />
+      {settings.warmNightFilter && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-40 bg-amber-500/12 mix-blend-multiply"
+        />
+      )}
+
+      {/* Material 3 Reader Top Bar */}
+      <header className="sticky top-0 z-30 border-b border-[var(--m3-outline-variant)]/50 bg-[var(--m3-surface)]/92 backdrop-blur-md">
+        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-3 px-3 sm:px-6">
+          <div className="flex min-w-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={onBackToLibrary}
+              aria-label="Back to library"
+              className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-[var(--m3-on-surface)] hover:bg-[var(--m3-surface-high)]"
+            >
+              <ArrowLeft className="h-5 w-5" aria-hidden="true" />
+            </button>
+            <div className="min-w-0">
+              <h1 className="truncate text-sm sm:text-base font-semibold text-[var(--m3-on-surface)]">
+                {book.title}
+              </h1>
+              <p className="truncate text-xs text-[var(--m3-on-surface-variant)]">
+                {currentChapterTitle} · {pageLabel}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowToc((prev) => !prev)}
+              aria-label="Table of contents"
+              aria-expanded={showToc}
+              title="Chapters"
+              className={`flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full transition-colors ${
+                showToc
+                  ? 'bg-[var(--m3-secondary-container)] text-[var(--m3-on-secondary-container)]'
+                  : 'text-[var(--m3-on-surface-variant)] hover:bg-[var(--m3-surface-high)]'
+              }`}
+            >
+              <List className="h-5 w-5" aria-hidden="true" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                // Toggle manual override between 1-page and 2-page spread
+                const nextMode = spreadMode === 'double' ? 'single' : 'double';
+                onUpdateSettings({
+                  autoTwoPageByWindowShape: false,
+                  manualSpreadMode: nextMode,
+                });
+              }}
+              aria-label={
+                spreadMode === 'double'
+                  ? 'Switch to 1-page view'
+                  : 'Switch to 2-page spread'
+              }
+              title={
+                spreadMode === 'double'
+                  ? 'Currently 2-page spread (click for 1-page)'
+                  : 'Currently 1-page view (click for 2-page)'
+              }
+              className="hidden sm:flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-[var(--m3-on-surface-variant)] hover:bg-[var(--m3-surface-high)]"
+            >
+              {spreadMode === 'double' ? (
+                <Columns2 className="h-5 w-5 text-[var(--m3-primary)]" aria-hidden="true" />
+              ) : (
+                <Square className="h-5 w-5" aria-hidden="true" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                onUpdateSettings({
+                  darkMode: !settings.darkMode,
+                  paperTheme: !settings.darkMode ? 'night-slate' : 'alabaster',
+                })
+              }
+              aria-label={settings.darkMode ? 'Switch to light mode' : 'Switch to dark night mode'}
+              title="Toggle night reading mode"
+              className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-[var(--m3-on-surface-variant)] hover:bg-[var(--m3-surface-high)]"
+            >
+              {settings.darkMode ? (
+                <Sun className="h-5 w-5" aria-hidden="true" />
+              ) : (
+                <Moon className="h-5 w-5" aria-hidden="true" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              aria-label="Open reader settings"
+              title="Reader Settings"
+              className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-[var(--m3-on-surface-variant)] hover:bg-[var(--m3-surface-high)]"
+            >
+              <Settings className="h-5 w-5" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Main Reading Stage */}
+      <main className="relative flex flex-1 items-center justify-center px-3 py-5 sm:px-6 sm:py-8 pb-28">
+        <div className="book-stage relative w-full max-w-6xl">
+          {/* Highlight mode instruction strip */}
+          {highlightMode && (
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[var(--m3-primary-container)] px-4 py-2.5 text-xs text-[var(--m3-on-primary-container)]">
+              <span className="font-medium">
+                Highlight mode active: click any paragraph (or select text first) to mark it in{' '}
+                <strong>
+                  {HIGHLIGHT_SWATCHES.find((s) => s.id === highlightColor)?.label}
+                </strong>
+                .
+              </span>
+              <div className="flex items-center gap-1.5">
+                {HIGHLIGHT_SWATCHES.map((sw) => (
+                  <button
+                    key={sw.id}
+                    type="button"
+                    onClick={() => setHighlightColor(sw.id)}
+                    aria-pressed={highlightColor === sw.id}
+                    className={`inline-flex min-h-[32px] items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors ${
+                      highlightColor === sw.id
+                        ? 'bg-[var(--m3-surface)] text-[var(--m3-on-surface)] shadow-xs font-semibold'
+                        : 'hover:bg-black/5'
+                    }`}
+                  >
+                    <span
+                      style={{ backgroundColor: sw.dotColor }}
+                      className="h-2.5 w-2.5 rounded-full"
+                      aria-hidden="true"
+                    />
+                    {sw.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Book Spread Canvas */}
+          <div
+            ref={stageContainerRef}
+            data-testid="reader-swipe-stage"
+            onPointerDown={handleStagePointerDown}
+            onPointerMove={handleStagePointerMove}
+            onPointerUp={(e) => finishSwipeGesture(e, false)}
+            onPointerCancel={(e) => finishSwipeGesture(e, true)}
+            style={{
+              touchAction: settings.swipePageTurnEnabled ? 'pan-y' : 'auto',
+            }}
+            className={`relative flex items-stretch justify-center ${
+              swipeState.phase === 'dragging' ? 'select-none' : ''
+            }`}
+          >
+            {/* Folding Leaf Overlay during 3D Curl in 2-page spread */}
+            {settings.pageAnimationEnabled &&
+              settings.pageAnimationStyle === 'curl' &&
+              spreadMode === 'double' &&
+              turnDirection &&
+              turnTick > 0 && (
+                <div
+                  key={`leaf-${turnTick}`}
+                  aria-hidden="true"
+                  style={{ backgroundColor: paper.bg, borderColor: paper.border }}
+                  className={`pointer-events-none absolute top-0 bottom-0 z-10 w-1/2 rounded-[22px] border shadow-xl ${
+                    turnDirection === 'next'
+                      ? 'left-1/2 animate-leaf-forward'
+                      : 'right-1/2 animate-leaf-backward'
+                  }`}
+                />
+              )}
+
+            {spreadMode === 'double' ? (
+              <div
+                key={`spread-${visibleIndices.join('-')}-${turnTick}`}
+                className={`w-full grid grid-cols-2 shadow-md rounded-[22px] ${animationClass}`}
+              >
+                {renderPageColumn(visibleIndices[0], 'left')}
+                {visibleIndices[1] !== undefined ? (
+                  renderPageColumn(visibleIndices[1], 'right')
+                ) : (
+                  <div
+                    style={{
+                      backgroundColor: paper.bg,
+                      borderColor: paper.border,
+                      color: paper.muted,
+                    }}
+                    className="flex min-h-[540px] sm:min-h-[620px] flex-col items-center justify-center rounded-r-[22px] border-y border-r p-10 text-center"
+                  >
+                    <BookOpen className="h-7 w-7 opacity-40" aria-hidden="true" />
+                    <p className="mt-3 text-sm font-medium">End of book</p>
+                    <button
+                      type="button"
+                      onClick={onBackToLibrary}
+                      className="mt-4 min-h-[40px] rounded-full bg-[var(--m3-secondary-container)] px-5 text-xs font-semibold text-[var(--m3-on-secondary-container)]"
+                    >
+                      Return to Library
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : swipeState.phase !== 'idle' && swipeState.direction ? (
+              (() => {
+                const visuals = computePageTurnVisuals(
+                  swipeState.progress,
+                  swipeState.direction
+                );
+                const isSettling = swipeState.phase === 'settling';
+                const transitionStyle = isSettling
+                  ? 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 240ms ease-out'
+                  : 'none';
+                const currentIdx = visibleIndices[0] ?? 0;
+                const isNext = swipeState.direction === 'next';
+                const hasTarget = swipeState.targetPageIndex !== null;
+
+                // Boundary rubber-band feel when swiping past first or last page
+                if (!hasTarget) {
+                  const rubberShift = isNext
+                    ? -swipeState.progress * 32
+                    : swipeState.progress * 32;
+                  return (
+                    <div className="relative mx-auto w-full max-w-2xl overflow-hidden rounded-[22px]">
+                      <div
+                        style={{
+                          transform: `translate3d(${rubberShift}%, 0, 0)`,
+                          transition: transitionStyle,
+                        }}
+                      >
+                        {renderPageColumn(currentIdx, 'single')}
+                      </div>
+                    </div>
+                  );
+                }
+
+                // Physical two-layer page peel:
+                // - Swiping Next: current page peels left on top, revealing next page beneath
+                // - Swiping Prev: previous page sweeps in from left over current page
+                const underIdx = isNext ? swipeState.targetPageIndex! : currentIdx;
+                const topIdx = isNext ? currentIdx : swipeState.targetPageIndex!;
+
+                return (
+                  <div
+                    data-testid="swipe-peel-container"
+                    className="relative mx-auto w-full max-w-2xl overflow-hidden rounded-[22px]"
+                  >
+                    {/* Underneath Revealed Page */}
+                    <div
+                      style={{
+                        transform: `scale(${visuals.underScale})`,
+                        opacity: visuals.underOpacity,
+                        transition: transitionStyle,
+                      }}
+                      className="relative z-0"
+                    >
+                      {renderPageColumn(underIdx, 'single')}
+                      <div
+                        aria-hidden="true"
+                        style={{
+                          opacity: visuals.underDimOpacity,
+                          backgroundColor: '#000000',
+                          transition: transitionStyle,
+                        }}
+                        className="pointer-events-none absolute inset-0 rounded-[22px]"
+                      />
+                    </div>
+
+                    {/* Top Turning Page with 3D Peel & Paper Edge Shadow */}
+                    <div
+                      style={{
+                        transform: `translate3d(${visuals.topTranslateXPercent}%, 0, 0) rotateY(${visuals.topRotateYDeg}deg)`,
+                        transformOrigin: 'left center',
+                        transition: transitionStyle,
+                      }}
+                      className="absolute inset-0 z-10 will-change-transform"
+                    >
+                      {renderPageColumn(topIdx, 'single')}
+                      {/* Realistic trailing paper curl shadow */}
+                      <div
+                        aria-hidden="true"
+                        style={{
+                          opacity: visuals.edgeShadowOpacity,
+                          background:
+                            'linear-gradient(to right, rgba(0,0,0,0.45), rgba(0,0,0,0.12) 45%, transparent)',
+                        }}
+                        className="pointer-events-none absolute top-0 bottom-0 -right-8 w-8"
+                      />
+                    </div>
+                  </div>
+                );
+              })()
+            ) : (
+              <div
+                key={`spread-${visibleIndices.join('-')}-${turnTick}`}
+                className={`mx-auto w-full max-w-2xl ${animationClass}`}
+              >
+                {renderPageColumn(visibleIndices[0] ?? 0, 'single')}
+              </div>
+            )}
+          </div>
+        </div>
+      </main>
+
+      {/* Material 3 Bottom Reader Toolbar (Highlighting, Notes, Brightness, Pagination) */}
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-[var(--m3-outline-variant)]/60 bg-[var(--m3-surface-low)]/95 backdrop-blur-md">
+        <div className="mx-auto flex h-14 sm:h-16 max-w-5xl flex-nowrap items-center justify-between gap-2 px-3 sm:px-6">
+          {/* Left Tools: Highlight, Notes, Brightness */}
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setHighlightMode((v) => !v);
+                setShowBrightnessPopover(false);
+              }}
+              aria-pressed={highlightMode}
+              aria-label="Highlight"
+              className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-2 rounded-full px-3 sm:px-4 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap ${
+                highlightMode
+                  ? 'bg-[var(--m3-primary)] text-[var(--m3-on-primary)] font-semibold'
+                  : 'bg-[var(--m3-surface-container)] text-[var(--m3-on-surface)] hover:bg-[var(--m3-surface-high)]'
+              }`}
+            >
+              <Highlighter className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span className="hidden sm:inline">Highlight</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setShowNotesDrawer((v) => !v);
+                setShowBrightnessPopover(false);
+              }}
+              aria-expanded={showNotesDrawer}
+              aria-label={notes.length > 0 ? `Notes (${notes.length})` : 'Notes'}
+              className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 sm:gap-2 rounded-full px-3 sm:px-4 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap ${
+                showNotesDrawer
+                  ? 'bg-[var(--m3-primary)] text-[var(--m3-on-primary)] font-semibold'
+                  : 'bg-[var(--m3-surface-container)] text-[var(--m3-on-surface)] hover:bg-[var(--m3-surface-high)]'
+              }`}
+            >
+              <StickyNote className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span className="hidden sm:inline">
+                Notes{notes.length > 0 ? ` (${notes.length})` : ''}
+              </span>
+              {notes.length > 0 && (
+                <span className="sm:hidden text-xs font-semibold tabular-nums">
+                  {notes.length}
+                </span>
+              )}
+            </button>
+
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setShowBrightnessPopover((v) => !v)}
+                aria-expanded={showBrightnessPopover}
+                aria-label="Adjust reading brightness"
+                className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 sm:gap-2 rounded-full px-3 sm:px-4 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap ${
+                  showBrightnessPopover
+                    ? 'bg-[var(--m3-secondary-container)] text-[var(--m3-on-secondary-container)] font-semibold'
+                    : 'bg-[var(--m3-surface-container)] text-[var(--m3-on-surface)] hover:bg-[var(--m3-surface-high)]'
+                }`}
+              >
+                <SunMedium className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span className="tabular-nums">{settings.brightness}%</span>
+              </button>
+
+              {showBrightnessPopover && (
+                <div
+                  role="region"
+                  aria-label="Brightness controls"
+                  className="absolute bottom-14 left-1/2 z-40 w-60 -translate-x-1/2 sm:left-0 sm:translate-x-0 rounded-3xl border border-[var(--m3-outline-variant)] bg-[var(--m3-surface)] p-4 shadow-xl space-y-3"
+                >
+                  <div className="flex items-center justify-between text-xs font-semibold">
+                    <label htmlFor="reader-brightness-slider">Reading Brightness</label>
+                    <span className="tabular-nums">{settings.brightness}%</span>
+                  </div>
+                  <input
+                    id="reader-brightness-slider"
+                    type="range"
+                    min={25}
+                    max={100}
+                    step={5}
+                    value={settings.brightness}
+                    onChange={(e) =>
+                      onUpdateSettings({ brightness: Number(e.target.value) })
+                    }
+                    className="m3-slider w-full"
+                  />
+                  <label className="flex items-center justify-between pt-1 text-xs cursor-pointer">
+                    <span>Warm night filter</span>
+                    <input
+                      type="checkbox"
+                      checked={settings.warmNightFilter}
+                      onChange={(e) =>
+                        onUpdateSettings({ warmNightFilter: e.target.checked })
+                      }
+                      className="h-4 w-4 accent-[var(--m3-primary)]"
+                    />
+                  </label>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Right Controls: Page Scrubber & Prev/Next Buttons */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <input
+              type="range"
+              min={0}
+              max={Math.max(0, pages.length - 1)}
+              value={book.currentPage}
+              onChange={(e) => {
+                const next = Number(e.target.value);
+                setTurnDirection(next >= book.currentPage ? 'next' : 'prev');
+                setTurnTick((t) => t + 1);
+                onPageChange(next);
+              }}
+              aria-label="Jump to page"
+              className="m3-slider hidden md:block w-32 lg:w-44"
+            />
+            <span className="hidden sm:inline text-xs text-[var(--m3-on-surface-variant)] tabular-nums min-w-[92px] text-right">
+              {pageLabel}
+            </span>
+            <span className="sm:hidden text-xs text-[var(--m3-on-surface-variant)] tabular-nums px-1">
+              {(visibleIndices[0] ?? 0) + 1}/{pages.length}
+            </span>
+
+            <button
+              type="button"
+              onClick={() => navigatePage('prev')}
+              disabled={!canGoPrev}
+              aria-label="Previous page"
+              className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full bg-[var(--m3-surface-container)] text-[var(--m3-on-surface)] transition-colors hover:bg-[var(--m3-surface-high)] disabled:opacity-40"
+            >
+              <ChevronLeft className="h-5 w-5" aria-hidden="true" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => navigatePage('next')}
+              disabled={!canGoNext}
+              aria-label="Next page"
+              className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full bg-[var(--m3-primary)] text-[var(--m3-on-primary)] transition-opacity hover:opacity-95 disabled:opacity-40"
+            >
+              <ChevronRight className="h-5 w-5" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Table of Contents Slide-over Drawer */}
+      {showToc && (
+        <div
+          className="fixed inset-0 z-50 flex justify-start bg-black/45 backdrop-blur-xs"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowToc(false);
+          }}
+        >
+          <aside
+            aria-label="Table of contents"
+            className="flex h-full w-full max-w-sm flex-col bg-[var(--m3-surface)] p-6 shadow-2xl border-r border-[var(--m3-outline-variant)]/60"
+          >
+            <div className="flex items-center justify-between pb-4 border-b border-[var(--m3-outline-variant)]/50">
+              <div>
+                <h2 className="text-lg font-semibold">Contents</h2>
+                <p className="text-xs text-[var(--m3-on-surface-variant)] truncate">
+                  {book.title}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowToc(false)}
+                aria-label="Close table of contents"
+                className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full hover:bg-[var(--m3-surface-high)]"
+              >
+                <X className="h-5 w-5" aria-hidden="true" />
+              </button>
+            </div>
+
+            <nav className="mt-4 flex-1 overflow-y-auto space-y-1">
+              {book.chapters.map((chapter, idx) => {
+                const isActive =
+                  chapter.startPage === visibleIndices[0] ||
+                  (visibleIndices[1] !== undefined &&
+                    chapter.startPage === visibleIndices[1]);
+                return (
+                  <button
+                    key={`${chapter.title}-${idx}`}
+                    type="button"
+                    onClick={() => {
+                      onPageChange(chapter.startPage);
+                      setShowToc(false);
+                    }}
+                    className={`flex min-h-[48px] w-full items-center justify-between gap-3 rounded-2xl px-4 py-2.5 text-left text-sm transition-colors ${
+                      isActive
+                        ? 'bg-[var(--m3-secondary-container)] text-[var(--m3-on-secondary-container)] font-semibold'
+                        : 'text-[var(--m3-on-surface)] hover:bg-[var(--m3-surface-low)]'
+                    }`}
+                  >
+                    <span className="truncate">{chapter.title}</span>
+                    <span className="text-xs text-[var(--m3-on-surface-variant)] tabular-nums shrink-0">
+                      p. {chapter.startPage + 1}
+                    </span>
+                  </button>
+                );
+              })}
+            </nav>
+          </aside>
+        </div>
+      )}
+
+      {/* Separate-File Notes Side Drawer */}
+      {showNotesDrawer && (
+        <div
+          className="fixed inset-0 z-50 flex justify-end bg-black/45 backdrop-blur-xs"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowNotesDrawer(false);
+          }}
+        >
+          <aside
+            aria-label="Book notes"
+            className="flex h-full w-full max-w-md flex-col bg-[var(--m3-surface)] shadow-2xl border-l border-[var(--m3-outline-variant)]/60"
+          >
+            <div className="flex items-center justify-between px-6 py-4 border-b border-[var(--m3-outline-variant)]/50">
+              <div>
+                <h2 className="text-lg font-semibold">Notes (Separate Files)</h2>
+                <p className="text-xs text-[var(--m3-on-surface-variant)]">
+                  Each note is kept as its own standalone Markdown (.md) file
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowNotesDrawer(false)}
+                aria-label="Close notes panel"
+                className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full hover:bg-[var(--m3-surface-high)]"
+              >
+                <X className="h-5 w-5" aria-hidden="true" />
+              </button>
+            </div>
+
+            {/* New Note Composer */}
+            <form
+              onSubmit={handleNoteSubmit}
+              className="border-b border-[var(--m3-outline-variant)]/50 bg-[var(--m3-surface-low)] p-5 space-y-3"
+            >
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-[var(--m3-on-surface)]">
+                  New note for Page {notePageTarget + 1}
+                </span>
+                {visibleIndices.length === 2 && (
+                  <div className="inline-flex gap-1">
+                    {visibleIndices.map((idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => setNotePageTarget(idx)}
+                        className={`rounded-full px-2.5 py-1 text-[11px] font-medium ${
+                          notePageTarget === idx
+                            ? 'bg-[var(--m3-primary)] text-[var(--m3-on-primary)]'
+                            : 'bg-[var(--m3-surface-container)] text-[var(--m3-on-surface-variant)]'
+                        }`}
+                      >
+                        p. {idx + 1}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {draftQuote && (
+                <div className="flex items-start justify-between gap-2 rounded-xl bg-[var(--m3-surface-container)] p-2.5 text-xs italic text-[var(--m3-on-surface-variant)]">
+                  <span className="line-clamp-2">&ldquo;{draftQuote}&rdquo;</span>
+                  <button
+                    type="button"
+                    onClick={() => setDraftQuote('')}
+                    aria-label="Remove quoted passage"
+                    className="shrink-0 hover:text-[var(--m3-on-surface)]"
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              )}
+
+              <textarea
+                ref={noteInputRef}
+                rows={3}
+                value={draftNoteText}
+                onChange={(e) => {
+                  setDraftNoteText(e.target.value);
+                  if (noteFormError) setNoteFormError(null);
+                }}
+                placeholder="Write a reflection or annotation…"
+                aria-label="Note content"
+                className="w-full rounded-2xl border border-[var(--m3-outline-variant)] bg-[var(--m3-surface)] p-3 text-sm text-[var(--m3-on-surface)] placeholder:text-[var(--m3-on-surface-variant)] focus:border-[var(--m3-primary)] focus:outline-none"
+              />
+
+              {noteFormError && (
+                <p role="alert" className="text-xs text-red-600 dark:text-red-400">
+                  {noteFormError}
+                </p>
+              )}
+
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="submit"
+                  className="inline-flex min-h-[42px] items-center gap-1.5 rounded-full bg-[var(--m3-primary)] px-5 text-xs font-semibold text-[var(--m3-on-primary)] hover:opacity-95"
+                >
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                  Save Note File
+                </button>
+
+                {notes.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void downloadAllNotesAsSeparateFilesZip(notes, allBooks)
+                    }
+                    className="inline-flex min-h-[42px] items-center gap-1.5 rounded-full border border-[var(--m3-outline-variant)] px-4 text-xs font-medium text-[var(--m3-on-surface)] hover:bg-[var(--m3-surface-high)]"
+                  >
+                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                    Export ZIP
+                  </button>
+                )}
+              </div>
+            </form>
+
+            {/* Saved Separate Note Files List */}
+            <div className="flex-1 overflow-y-auto p-5 space-y-3">
+              {notes.length === 0 ? (
+                <div className="py-10 text-center text-sm text-[var(--m3-on-surface-variant)]">
+                  No note files for this book yet. Write one above to generate a standalone
+                  Markdown note file.
+                </div>
+              ) : (
+                notes.map((note) => (
+                  <article
+                    key={note.id}
+                    className="rounded-2xl border border-[var(--m3-outline-variant)]/60 bg-[var(--m3-surface-low)] p-4 space-y-2"
+                  >
+                    <div className="flex items-center justify-between gap-2 text-xs text-[var(--m3-on-surface-variant)]">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onPageChange(note.pageNumber);
+                          setShowNotesDrawer(false);
+                        }}
+                        className="font-semibold text-[var(--m3-primary)] hover:underline tabular-nums"
+                      >
+                        Page {note.pageNumber + 1}
+                      </button>
+                      <span
+                        title={`${note.directory}/${note.filename}`}
+                        className="truncate font-book-mono text-[11px]"
+                      >
+                        {note.filename}
+                      </span>
+                    </div>
+
+                    {note.quote && (
+                      <p className="rounded-lg bg-[var(--m3-surface-container)] px-3 py-2 text-xs italic text-[var(--m3-on-surface-variant)]">
+                        &ldquo;{note.quote}&rdquo;
+                      </p>
+                    )}
+
+                    <p className="text-sm leading-relaxed text-[var(--m3-on-surface)]">
+                      {note.content}
+                    </p>
+
+                    <div className="flex items-center justify-between pt-2">
+                      <button
+                        type="button"
+                        onClick={() => downloadSeparateNoteFile(note, book.author)}
+                        className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-[var(--m3-secondary-container)] px-3.5 text-xs font-semibold text-[var(--m3-on-secondary-container)] hover:opacity-90"
+                      >
+                        <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+                        Download .md
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => onDeleteNote(note.id)}
+                        aria-label={`Delete note ${note.filename}`}
+                        className="flex min-h-[36px] min-w-[36px] items-center justify-center rounded-full text-[var(--m3-on-surface-variant)] hover:bg-red-500/12 hover:text-red-600 dark:hover:text-red-400"
+                      >
+                        <Trash2 className="h-4 w-4" aria-hidden="true" />
+                      </button>
+                    </div>
+                  </article>
+                ))
+              )}
+            </div>
+          </aside>
+        </div>
+      )}
+    </div>
+  );
+}

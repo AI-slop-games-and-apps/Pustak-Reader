@@ -1,0 +1,70 @@
+cmake_minimum_required(VERSION 3.21)
+project(PustakReader VERSION 1.0.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_AUTOMOC ON)
+
+include(GNUInstallDirs)
+
+find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Quick QuickControls2)
+
+qt_standard_project_setup(REQUIRES 6.5)
+
+qt_add_executable(pustak-reader
+    src/main.cpp
+    src/BookManager.h
+    src/BookManager.cpp
+    src/NotesManager.h
+    src/NotesManager.cpp
+)
+
+qt_add_qml_module(pustak-reader
+    URI PustakReader
+    VERSION 1.0
+    QML_FILES
+        qml/Main.qml
+        qml/LibraryView.qml
+        qml/BookReaderView.qml
+        qml/SettingsSheet.qml
+)
+
+target_link_libraries(pustak-reader PRIVATE
+    Qt6::Core
+    Qt6::Gui
+    Qt6::Quick
+    Qt6::QuickControls2
+)
+
+set_target_properties(pustak-reader PROPERTIES
+    MACOSX_BUNDLE TRUE
+    WIN32_EXECUTABLE TRUE
+)
+
+if(ANDROID)
+    set_target_properties(pustak-reader PROPERTIES
+        QT_ANDROID_PACKAGE_NAME "io.pustakreader.app"
+        QT_ANDROID_APP_NAME "Pustak Reader"
+        QT_ANDROID_VERSION_NAME "${PROJECT_VERSION}"
+        QT_ANDROID_VERSION_CODE 1
+        QT_ANDROID_MIN_SDK_VERSION 26
+        QT_ANDROID_TARGET_SDK_VERSION 35
+    )
+elseif(EMSCRIPTEN)
+    target_compile_definitions(pustak-reader PRIVATE PUSTAK_WEB_PATH_ONLY=1)
+endif()
+
+install(TARGETS pustak-reader
+    BUNDLE DESTINATION .
+    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+)
+
+if(UNIX AND NOT APPLE AND NOT ANDROID AND NOT EMSCRIPTEN)
+    install(FILES packaging/pustak-reader.desktop
+        DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/applications
+    )
+    install(FILES packaging/pustak-reader.svg
+        DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/scalable/apps
+    )
+endif()

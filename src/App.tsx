@@ -1,0 +1,380 @@
+import { useEffect, useMemo, useState } from 'react';
+import { BookReaderView } from './components/BookReaderView';
+import { LibraryView } from './components/LibraryView';
+import { NotesArchiveView } from './components/NotesArchiveView';
+import { SettingsModal } from './components/SettingsModal';
+import { TopAppBar } from './components/TopAppBar';
+import { INITIAL_SAMPLE_NOTES, SAMPLE_BOOKS } from './data/demoBooks';
+import { loadBookFromFile } from './lib/bookLoader';
+import {
+  buildNoteFilePath,
+  DEFAULT_READER_SETTINGS,
+  normalizeMobileBooksPerRow,
+} from './lib/readerRules';
+import { syncSystemPaletteOnRoot } from './lib/systemPalette';
+import type {
+  AppSection,
+  BookPage,
+  BookRecord,
+  Highlight,
+  HighlightColor,
+  NoteFile,
+  ReaderSettings,
+} from './types/ebook';
+
+const STORAGE_KEYS = {
+  settings: 'folio_reader_settings_v1',
+  libraryMeta: 'folio_reader_library_meta_v1',
+  highlights: 'folio_reader_highlights_v1',
+  notes: 'folio_reader_notes_v1',
+};
+
+function readStorage<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+export default function App() {
+  const samplePagesMap = useMemo(() => {
+    const map: Record<string, BookPage[]> = {};
+    for (const bundle of SAMPLE_BOOKS) {
+      map[bundle.record.id] = bundle.pages;
+    }
+    return map;
+  }, []);
+
+  const [settings, setSettings] = useState<ReaderSettings>(() => {
+    const saved = readStorage<Partial<ReaderSettings>>(STORAGE_KEYS.settings, {});
+    return {
+      ...DEFAULT_READER_SETTINGS,
+      ...saved,
+      mobileBooksPerRow: normalizeMobileBooksPerRow(saved.mobileBooksPerRow),
+    };
+  });
+
+  // Metadata list only — Web version NEVER stores copies of uploaded book files in localStorage!
+  const [books, setBooks] = useState<BookRecord[]>(() => {
+    const saved = readStorage<BookRecord[] | null>(STORAGE_KEYS.libraryMeta, null);
+    if (!saved) {
+      return SAMPLE_BOOKS.map((b) => b.record);
+    }
+    return saved.map((book) => ({
+      ...book,
+      // Any user-imported web book has no stored binary copy across reloads
+      requiresRelink: book.storageMode === 'web-path-only',
+    }));
+  });
+
+  // In-memory pages for active session only (never persisted for uploaded books on Web)
+  const [sessionPages, setSessionPages] = useState<Record<string, BookPage[]>>(
+    () => ({ ...samplePagesMap })
+  );
+
+  const [highlights, setHighlights] = useState<Highlight[]>(() =>
+    readStorage<Highlight[]>(STORAGE_KEYS.highlights, [])
+  );
+
+  const [notes, setNotes] = useState<NoteFile[]>(() =>
+    readStorage<NoteFile[]>(STORAGE_KEYS.notes, INITIAL_SAMPLE_NOTES)
+  );
+
+  const [activeSection, setActiveSection] = useState<AppSection>('library');
+  const [activeBookId, setActiveBookId] = useState<string | null>(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('autostart') === '1') {
+        return SAMPLE_BOOKS[0]?.record.id ?? null;
+      }
+    }
+    return null;
+  });
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [isImporting, setIsImporting] = useState(false);
+  const [importError, setImportError] = useState<string | null>(null);
+  const [undoState, setUndoState] = useState<{
+    record: BookRecord;
+    pages?: BookPage[];
+  } | null>(null);
+
+  const [systemAccentHex, setSystemAccentHex] = useState<string | null>(null);
+
+  // Sync dark mode class, Material 3 accent seed, and optional OS system color palette on <html>
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.toggle('dark', settings.darkMode);
+    root.setAttribute('data-accent', settings.accentTheme);
+    const detectedHex = syncSystemPaletteOnRoot(
+      root,
+      settings.followSystemColorPalette,
+      settings.darkMode
+    );
+    setSystemAccentHex(detectedHex);
+    try {
+      localStorage.setItem(STORAGE_KEYS.settings, JSON.stringify(settings));
+    } catch {
+      // Ignore quota errors
+    }
+  }, [settings]);
+
+  // Persist lightweight book metadata & path references ONLY (no binary book copies on Web)
+  useEffect(() => {
+    try {
+      const metadataOnly = books.map(({ coverUrl, ...rest }) => ({
+        ...rest,
+        // Keep bundled cover URL paths; do not store base64 copies of uploaded book binaries
+        coverUrl: rest.isSample ? coverUrl : undefined,
+      }));
+      localStorage.setItem(STORAGE_KEYS.libraryMeta, JSON.stringify(metadataOnly));
+    } catch {
+      // Ignore quota errors
+    }
+  }, [books]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.highlights, JSON.stringify(highlights));
+    } catch {
+      // Ignore quota errors
+    }
+  }, [highlights]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.notes, JSON.stringify(notes));
+    } catch {
+      // Ignore quota errors
+    }
+  }, [notes]);
+
+  const handleUpdateSettings = (patch: Partial<ReaderSettings>) => {
+    setSettings((prev) => ({ ...prev, ...patch }));
+  };
+
+  const handleImportFiles = async (files: FileList | File[]) => {
+    setImportError(null);
+    setIsImporting(true);
+    try {
+      const fileArray = Array.from(files);
+      for (const file of fileArray) {
+        const loaded = await loadBookFromFile(file);
+        setSessionPages((prev) => ({ ...prev, [loaded.record.id]: loaded.pages }));
+        setBooks((prev) => [loaded.record, ...prev]);
+      }
+    } catch (err) {
+      setImportError(
+        err instanceof Error ? err.message : 'Unable to open the selected ebook file.'
+      );
+    } finally {
+      setIsImporting(false);
+    }
+  };
+
+  const handleRelinkBook = async (bookId: string, file: File) => {
+    setImportError(null);
+    setIsImporting(true);
+    try {
+      const loaded = await loadBookFromFile(file);
+      setSessionPages((prev) => ({ ...prev, [bookId]: loaded.pages }));
+      setBooks((prev) =>
+        prev.map((b) =>
+          b.id === bookId
+            ? {
+                ...b,
+                totalPages: loaded.pages.length,
+                chapters: loaded.record.chapters,
+                coverUrl: loaded.record.coverUrl ?? b.coverUrl,
+                filePath: loaded.record.filePath,
+                requiresRelink: false,
+              }
+            : b
+        )
+      );
+      setActiveBookId(bookId);
+    } catch (err) {
+      setImportError(
+        err instanceof Error ? err.message : 'Could not re-link that book file.'
+      );
+    } finally {
+      setIsImporting(false);
+    }
+  };
+
+  const handleRemoveBook = (bookId: string) => {
+    const target = books.find((b) => b.id === bookId);
+    if (!target) return;
+    setUndoState({ record: target, pages: sessionPages[bookId] });
+    setBooks((prev) => prev.filter((b) => b.id !== bookId));
+    if (activeBookId === bookId) {
+      setActiveBookId(null);
+    }
+  };
+
+  const handleUndoRemove = () => {
+    if (!undoState) return;
+    if (undoState.pages) {
+      setSessionPages((prev) => ({
+        ...prev,
+        [undoState.record.id]: undoState.pages!,
+      }));
+    }
+    setBooks((prev) => [undoState.record, ...prev]);
+    setUndoState(null);
+  };
+
+  const handlePageChange = (bookId: string, nextPage: number) => {
+    setBooks((prev) =>
+      prev.map((b) =>
+        b.id === bookId
+          ? {
+              ...b,
+              currentPage: Math.max(0, Math.min(nextPage, Math.max(0, b.totalPages - 1))),
+              lastReadAt: new Date().toISOString(),
+            }
+          : b
+      )
+    );
+  };
+
+  const handleAddHighlight = (
+    bookId: string,
+    pageNumber: number,
+    paragraphIndex: number,
+    excerpt: string,
+    color: HighlightColor
+  ) => {
+    const newHighlight: Highlight = {
+      id: `hl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      bookId,
+      pageNumber,
+      paragraphIndex,
+      excerpt,
+      color,
+      createdAt: new Date().toISOString(),
+    };
+    setHighlights((prev) => [newHighlight, ...prev]);
+  };
+
+  const handleRemoveHighlight = (highlightId: string) => {
+    setHighlights((prev) => prev.filter((h) => h.id !== highlightId));
+  };
+
+  const handleCreateNote = (
+    book: BookRecord,
+    pageNumber: number,
+    content: string,
+    quote?: string
+  ) => {
+    const id = `note_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
+    const pathInfo = buildNoteFilePath(book.title, pageNumber, id);
+    const now = new Date().toISOString();
+    const note: NoteFile = {
+      id,
+      bookId: book.id,
+      bookTitle: book.title,
+      pageNumber,
+      filename: pathInfo.filename,
+      directory: pathInfo.directory,
+      quote,
+      content,
+      createdAt: now,
+      updatedAt: now,
+    };
+    setNotes((prev) => [note, ...prev]);
+  };
+
+  const handleDeleteNote = (noteId: string) => {
+    setNotes((prev) => prev.filter((n) => n.id !== noteId));
+  };
+
+  const activeBook = activeBookId
+    ? books.find((b) => b.id === activeBookId) ?? null
+    : null;
+  const activeBookPages = activeBook ? sessionPages[activeBook.id] ?? [] : [];
+
+  return (
+    <div className="min-h-screen bg-[var(--m3-surface)] text-[var(--m3-on-surface)]">
+      {activeBook && activeBookPages.length > 0 ? (
+        <BookReaderView
+          book={activeBook}
+          pages={activeBookPages}
+          allBooks={books}
+          settings={settings}
+          highlights={highlights.filter((h) => h.bookId === activeBook.id)}
+          notes={notes.filter((n) => n.bookId === activeBook.id)}
+          onBackToLibrary={() => setActiveBookId(null)}
+          onPageChange={(page) => handlePageChange(activeBook.id, page)}
+          onUpdateSettings={handleUpdateSettings}
+          onOpenSettings={() => setIsSettingsOpen(true)}
+          onAddHighlight={(pageNumber, paragraphIndex, excerpt, color) =>
+            handleAddHighlight(
+              activeBook.id,
+              pageNumber,
+              paragraphIndex,
+              excerpt,
+              color
+            )
+          }
+          onRemoveHighlight={handleRemoveHighlight}
+          onCreateNote={(pageNumber, content, quote) =>
+            handleCreateNote(activeBook, pageNumber, content, quote)
+          }
+          onDeleteNote={handleDeleteNote}
+        />
+      ) : (
+        <>
+          <TopAppBar
+            activeSection={activeSection}
+            onSelectSection={setActiveSection}
+            onOpenSettings={() => setIsSettingsOpen(true)}
+            noteCount={notes.length}
+          />
+
+          {activeSection === 'library' && (
+            <LibraryView
+              books={books}
+              mobileBooksPerRow={settings.mobileBooksPerRow}
+              onChangeMobileBooksPerRow={(mobileBooksPerRow) =>
+                handleUpdateSettings({ mobileBooksPerRow })
+              }
+              onOpenBook={(bookId) => setActiveBookId(bookId)}
+              onImportFiles={handleImportFiles}
+              onRelinkBook={handleRelinkBook}
+              onRemoveBook={handleRemoveBook}
+              isImporting={isImporting}
+              importError={importError}
+              onDismissError={() => setImportError(null)}
+              undoBook={undoState?.record ?? null}
+              onUndoRemove={handleUndoRemove}
+              onDismissUndo={() => setUndoState(null)}
+            />
+          )}
+
+          {activeSection === 'notes' && (
+            <NotesArchiveView
+              notes={notes}
+              books={books}
+              onOpenBookAtPage={(bookId, pageNumber) => {
+                handlePageChange(bookId, pageNumber);
+                setActiveBookId(bookId);
+              }}
+              onDeleteNote={handleDeleteNote}
+            />
+          )}
+        </>
+      )}
+
+      <SettingsModal
+        isOpen={isSettingsOpen}
+        onClose={() => setIsSettingsOpen(false)}
+        settings={settings}
+        systemAccentHex={systemAccentHex}
+        onUpdateSettings={handleUpdateSettings}
+      />
+    </div>
+  );
+}

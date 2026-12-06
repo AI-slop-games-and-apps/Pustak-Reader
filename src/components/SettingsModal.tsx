@@ -1,0 +1,684 @@
+import { useEffect, useState } from 'react';
+import { ChevronRight, Moon, Sun, X } from 'lucide-react';
+import { resolvePaperThemeSelection } from '../lib/systemPalette';
+import { AboutDetailPage, type AboutSectionId } from './AboutDetailPage';
+import type {
+  AccentTheme,
+  MobileBooksPerRow,
+  PageAnimationStyle,
+  PageMarginPreset,
+  PaperTheme,
+  ReaderSettings,
+  ReadingFont,
+} from '../types/ebook';
+
+interface SettingsModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  settings: ReaderSettings;
+  systemAccentHex: string | null;
+  onUpdateSettings: (patch: Partial<ReaderSettings>) => void;
+}
+
+type SettingsTab = 'appearance' | 'typography' | 'layout' | 'about';
+
+const ACCENT_OPTIONS: Array<{ id: AccentTheme; label: string; swatch: string }> = [
+  { id: 'sage', label: 'Forest Sage', swatch: '#2f5d46' },
+  { id: 'indigo', label: 'Deep Indigo', swatch: '#3b4f92' },
+  { id: 'clay', label: 'Terracotta', swatch: '#8a432b' },
+  { id: 'teal', label: 'Ocean Teal', swatch: '#1a626a' },
+];
+
+const PAPER_THEMES: Array<{
+  id: PaperTheme;
+  label: string;
+  bg: string;
+  fg: string;
+  border: string;
+}> = [
+  { id: 'alabaster', label: 'Alabaster', bg: '#fcfaf6', fg: '#1e1c1a', border: '#dfd9ce' },
+  { id: 'sepia', label: 'Warm Sepia', bg: '#f5ecd9', fg: '#33291e', border: '#dac9ad' },
+  { id: 'sage-paper', label: 'Soft Sage', bg: '#eef3ee', fg: '#1c261f', border: '#cdd9ce' },
+  { id: 'night-slate', label: 'Night Slate', bg: '#191e23', fg: '#dce3ea', border: '#313a43' },
+  { id: 'oled-black', label: 'OLED Black', bg: '#090a0b', fg: '#d4d8dc', border: '#272b30' },
+];
+
+const FONT_OPTIONS: Array<{ id: ReadingFont; label: string; className: string }> = [
+  { id: 'lora', label: 'Lora Serif', className: 'font-book-lora' },
+  { id: 'source', label: 'Source Serif 4', className: 'font-book-source' },
+  { id: 'sans', label: 'Plus Jakarta Sans', className: 'font-book-sans' },
+  { id: 'atkinson', label: 'Atkinson Hyperlegible', className: 'font-book-atkinson' },
+  { id: 'mono', label: 'JetBrains Mono', className: 'font-book-mono' },
+];
+
+function M3Switch({
+  checked,
+  onChange,
+  label,
+  description,
+  id,
+}: {
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  label: string;
+  description: string;
+  id: string;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-4 py-3">
+      <div className="min-w-0">
+        <label
+          htmlFor={id}
+          className="block text-sm font-semibold text-[var(--m3-on-surface)] cursor-pointer"
+        >
+          {label}
+        </label>
+        <p className="mt-0.5 text-xs text-[var(--m3-on-surface-variant)]">
+          {description}
+        </p>
+      </div>
+      <button
+        id={id}
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        onClick={() => onChange(!checked)}
+        className={`relative inline-flex h-8 w-14 shrink-0 items-center rounded-full border-2 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--m3-primary)] ${
+          checked
+            ? 'border-[var(--m3-primary)] bg-[var(--m3-primary)]'
+            : 'border-[var(--m3-outline)] bg-[var(--m3-surface-highest)]'
+        }`}
+      >
+        <span
+          className={`inline-block rounded-full transition-transform ${
+            checked
+              ? 'h-6 w-6 translate-x-6 bg-[var(--m3-on-primary)]'
+              : 'h-4 w-4 translate-x-1.5 bg-[var(--m3-outline)]'
+          }`}
+        />
+      </button>
+    </div>
+  );
+}
+
+export function SettingsModal({
+  isOpen,
+  onClose,
+  settings,
+  systemAccentHex,
+  onUpdateSettings,
+}: SettingsModalProps) {
+  const [activeTab, setActiveTab] = useState<SettingsTab>('appearance');
+  const [expandedAbout, setExpandedAbout] = useState<AboutSectionId | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setExpandedAbout(null);
+      return;
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (expandedAbout) {
+          setExpandedAbout(null);
+        } else {
+          onClose();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose, expandedAbout]);
+
+  if (!isOpen) return null;
+
+  const activeFontClass =
+    FONT_OPTIONS.find((f) => f.id === settings.fontFamily)?.className ?? 'font-book-lora';
+  const activePaper =
+    PAPER_THEMES.find((p) => p.id === settings.paperTheme) ?? PAPER_THEMES[0];
+
+  const tabs: Array<{ id: SettingsTab; label: string }> = [
+    { id: 'appearance', label: 'Appearance' },
+    { id: 'typography', label: 'Fonts' },
+    { id: 'layout', label: 'Layout' },
+    { id: 'about', label: 'About' },
+  ];
+
+  const aboutItems: Array<{
+    id: AboutSectionId;
+    heading: string;
+    subtitle: string;
+  }> = [
+    {
+      id: 'storage',
+      heading: 'Storage Policy',
+      subtitle: 'Web stores file paths only; Android & Linux copy into dedicated folders.',
+    },
+    {
+      id: 'app',
+      heading: 'About Pustak Reader',
+      subtitle: 'Cross-platform Material 3 ebook reader for EPUB, MOBI, and PDF.',
+    },
+    {
+      id: 'license',
+      heading: 'License',
+      subtitle: 'GNU General Public License v3.0 (GPLv3)',
+    },
+    {
+      id: 'sources',
+      heading: 'Sources',
+      subtitle: 'Browse the Qt 6 / QML & C++ project source files.',
+    },
+  ];
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-xs sm:p-6"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="settings-dialog-title"
+        className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-t-[28px] sm:rounded-[28px] bg-[var(--m3-surface)] text-[var(--m3-on-surface)] shadow-2xl border border-[var(--m3-outline-variant)]/60"
+      >
+        {/* Mobile grab handle */}
+        <div className="mx-auto mt-3 h-1 w-10 rounded-full bg-[var(--m3-outline-variant)] sm:hidden" />
+
+        {/* Header */}
+        <div className="flex items-center justify-between px-4 sm:px-6 pt-4 pb-3 sm:pt-6">
+          <div>
+            <h2 id="settings-dialog-title" className="text-xl font-semibold tracking-tight">
+              Reader Settings
+            </h2>
+            <p className="text-xs text-[var(--m3-on-surface-variant)]">
+              Customize fonts, colors, page layout, and animation behavior
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close settings"
+            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-[var(--m3-on-surface-variant)] hover:bg-[var(--m3-surface-high)] hover:text-[var(--m3-on-surface)]"
+          >
+            <X className="h-5 w-5" aria-hidden="true" />
+          </button>
+        </div>
+
+        {/* Material 3 Segmented Section Tabs */}
+        <div className="px-4 sm:px-6 pb-4">
+          <div
+            role="tablist"
+            aria-label="Settings sections"
+            className="flex items-center gap-0.5 sm:gap-1 rounded-full border border-[var(--m3-outline-variant)] bg-[var(--m3-surface-low)] p-1"
+          >
+            {tabs.map((tab) => {
+              const selected = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`flex-auto min-h-[38px] rounded-full px-3 sm:px-4 text-center text-xs sm:text-sm font-medium whitespace-nowrap transition-colors ${
+                    selected
+                      ? 'bg-[var(--m3-secondary-container)] text-[var(--m3-on-secondary-container)] font-semibold'
+                      : 'text-[var(--m3-on-surface-variant)] hover:text-[var(--m3-on-surface)]'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Scrollable Content */}
+        <div className="flex-1 overflow-y-auto px-4 sm:px-6 pb-6 space-y-6">
+          {activeTab === 'appearance' && (
+            <>
+              <div className="rounded-2xl bg-[var(--m3-surface-low)] px-4 py-1 divide-y divide-[var(--m3-outline-variant)]/50">
+                <M3Switch
+                  id="setting-dark-mode"
+                  checked={settings.darkMode}
+                  onChange={(darkMode) =>
+                    onUpdateSettings({
+                      darkMode,
+                      paperTheme: darkMode
+                        ? settings.paperTheme === 'oled-black'
+                          ? 'oled-black'
+                          : 'night-slate'
+                        : settings.paperTheme === 'night-slate' ||
+                            settings.paperTheme === 'oled-black'
+                          ? 'alabaster'
+                          : settings.paperTheme,
+                    })
+                  }
+                  label="Dark mode for night reading"
+                  description="Switches the entire Material 3 interface and reading canvas to low-glare dark surfaces."
+                />
+                <M3Switch
+                  id="setting-system-palette"
+                  checked={settings.followSystemColorPalette}
+                  onChange={(followSystemColorPalette) =>
+                    onUpdateSettings({ followSystemColorPalette })
+                  }
+                  label="Follow system color palette"
+                  description="Uses your Android Material You or Linux desktop accent color to subtly theme toggles, tabs, and controls when available."
+                />
+                <M3Switch
+                  id="setting-warm-filter"
+                  checked={settings.warmNightFilter}
+                  onChange={(warmNightFilter) => onUpdateSettings({ warmNightFilter })}
+                  label="Warm amber night filter"
+                  description="Applies a gentle warm tint over book pages to ease eye strain in dark rooms."
+                />
+              </div>
+
+              {/* Dynamic Material Accent Seed */}
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-semibold text-[var(--m3-on-surface)]">
+                    Material You Accent Palette
+                  </h3>
+                  {settings.followSystemColorPalette && (
+                    <span className="inline-flex items-center gap-1.5 text-xs text-[var(--m3-on-surface-variant)]">
+                      {systemAccentHex && (
+                        <span
+                          style={{ backgroundColor: systemAccentHex }}
+                          className="h-3 w-3 rounded-full border border-black/15"
+                          aria-hidden="true"
+                        />
+                      )}
+                      {systemAccentHex ? 'Using system accent' : 'System color unavailable'}
+                    </span>
+                  )}
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  {ACCENT_OPTIONS.map((opt) => {
+                    const active =
+                      !settings.followSystemColorPalette && settings.accentTheme === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() =>
+                          onUpdateSettings({
+                            accentTheme: opt.id,
+                            followSystemColorPalette: false,
+                          })
+                        }
+                        aria-pressed={active}
+                        className={`flex min-h-[48px] items-center gap-2.5 rounded-2xl border px-3.5 py-2.5 text-left text-xs font-medium transition-colors ${
+                          active
+                            ? 'border-[var(--m3-primary)] bg-[var(--m3-primary-container)] text-[var(--m3-on-primary-container)] font-semibold'
+                            : 'border-[var(--m3-outline-variant)] bg-[var(--m3-surface-low)] text-[var(--m3-on-surface)] hover:bg-[var(--m3-surface-container)]'
+                        }`}
+                      >
+                        <span
+                          style={{ backgroundColor: opt.swatch }}
+                          className="h-4 w-4 shrink-0 rounded-full border border-black/15"
+                          aria-hidden="true"
+                        />
+                        <span className="truncate">{opt.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Reading Paper Colors */}
+              <div className="space-y-2.5">
+                <h3 className="text-sm font-semibold text-[var(--m3-on-surface)]">
+                  Reading Paper Surface
+                </h3>
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                  {PAPER_THEMES.map((paper) => {
+                    const active = settings.paperTheme === paper.id;
+                    const isDarkPaper =
+                      paper.id === 'night-slate' || paper.id === 'oled-black';
+                    return (
+                      <button
+                        key={paper.id}
+                        type="button"
+                        onClick={() =>
+                          onUpdateSettings(resolvePaperThemeSelection(paper.id))
+                        }
+                        aria-pressed={active}
+                        style={{
+                          backgroundColor: paper.bg,
+                          color: paper.fg,
+                          borderColor: active ? 'var(--m3-primary)' : paper.border,
+                        }}
+                        className={`flex min-h-[68px] flex-col items-start justify-between rounded-2xl border-2 p-3 text-left transition-transform active:scale-[0.98] ${
+                          active ? 'ring-2 ring-[var(--m3-primary)]/35' : ''
+                        }`}
+                      >
+                        {isDarkPaper ? (
+                          <Moon className="h-3.5 w-3.5 opacity-80" aria-hidden="true" />
+                        ) : (
+                          <Sun className="h-3.5 w-3.5 opacity-80" aria-hidden="true" />
+                        )}
+                        <span className="text-xs font-semibold">{paper.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </>
+          )}
+
+          {activeTab === 'typography' && (
+            <>
+              {/* Font Family Selector */}
+              <div className="space-y-2.5">
+                <h3 className="text-sm font-semibold text-[var(--m3-on-surface)]">
+                  Reading Typeface
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {FONT_OPTIONS.map((font) => {
+                    const active = settings.fontFamily === font.id;
+                    return (
+                      <button
+                        key={font.id}
+                        type="button"
+                        onClick={() => onUpdateSettings({ fontFamily: font.id })}
+                        aria-pressed={active}
+                        className={`flex min-h-[48px] items-center justify-between rounded-2xl border px-4 py-2.5 text-left transition-colors ${
+                          active
+                            ? 'border-[var(--m3-primary)] bg-[var(--m3-primary-container)] text-[var(--m3-on-primary-container)]'
+                            : 'border-[var(--m3-outline-variant)] bg-[var(--m3-surface-low)] text-[var(--m3-on-surface)] hover:bg-[var(--m3-surface-container)]'
+                        }`}
+                      >
+                        <span className={`text-sm font-semibold ${font.className}`}>
+                          {font.label}
+                        </span>
+                        <span className={`text-base opacity-75 ${font.className}`}>
+                          Aa
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Font Size & Line Height Sliders */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-2xl bg-[var(--m3-surface-low)] p-4">
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between text-xs font-medium">
+                    <label htmlFor="setting-font-size">Font size</label>
+                    <span className="tabular-nums font-semibold">{settings.fontSize}px</span>
+                  </div>
+                  <input
+                    id="setting-font-size"
+                    type="range"
+                    min={14}
+                    max={26}
+                    step={1}
+                    value={settings.fontSize}
+                    onChange={(e) =>
+                      onUpdateSettings({ fontSize: Number(e.target.value) })
+                    }
+                    className="m3-slider w-full"
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between text-xs font-medium">
+                    <label htmlFor="setting-line-height">Line spacing</label>
+                    <span className="tabular-nums font-semibold">
+                      {settings.lineHeight.toFixed(2)}
+                    </span>
+                  </div>
+                  <input
+                    id="setting-line-height"
+                    type="range"
+                    min={1.35}
+                    max={2.15}
+                    step={0.05}
+                    value={settings.lineHeight}
+                    onChange={(e) =>
+                      onUpdateSettings({ lineHeight: Number(e.target.value) })
+                    }
+                    className="m3-slider w-full"
+                  />
+                </div>
+              </div>
+
+              {/* Text Alignment */}
+              <div className="flex items-center justify-between gap-4">
+                <span className="text-sm font-semibold">Text alignment</span>
+                <div className="inline-flex rounded-full border border-[var(--m3-outline-variant)] bg-[var(--m3-surface-low)] p-1">
+                  {(['left', 'justify'] as const).map((align) => (
+                    <button
+                      key={align}
+                      type="button"
+                      onClick={() => onUpdateSettings({ textAlign: align })}
+                      aria-pressed={settings.textAlign === align}
+                      className={`min-h-[36px] rounded-full px-4 text-xs font-medium capitalize ${
+                        settings.textAlign === align
+                          ? 'bg-[var(--m3-secondary-container)] text-[var(--m3-on-secondary-container)] font-semibold'
+                          : 'text-[var(--m3-on-surface-variant)]'
+                      }`}
+                    >
+                      {align === 'left' ? 'Left aligned' : 'Justified'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Live Sample Preview */}
+              <div
+                style={{
+                  backgroundColor: activePaper.bg,
+                  color: activePaper.fg,
+                  borderColor: activePaper.border,
+                }}
+                className="rounded-2xl border p-5"
+              >
+                <p
+                  style={{
+                    fontSize: `${settings.fontSize}px`,
+                    lineHeight: settings.lineHeight,
+                    textAlign: settings.textAlign,
+                  }}
+                  className={activeFontClass}
+                >
+                  Every memorable room begins long before its four walls are measured. It
+                  begins at the threshold where exterior glare yields to tempered interior
+                  calm.
+                </p>
+              </div>
+            </>
+          )}
+
+          {activeTab === 'layout' && (
+            <>
+              <div className="rounded-2xl bg-[var(--m3-surface-low)] px-4 py-1 divide-y divide-[var(--m3-outline-variant)]/50">
+                <M3Switch
+                  id="setting-page-animation"
+                  checked={settings.pageAnimationEnabled}
+                  onChange={(pageAnimationEnabled) =>
+                    onUpdateSettings({ pageAnimationEnabled })
+                  }
+                  label="Page change animation"
+                  description="Smooth animated transitions when turning pages. Turn off for instant page swaps."
+                />
+
+                <M3Switch
+                  id="setting-swipe-turn"
+                  checked={settings.swipePageTurnEnabled}
+                  onChange={(swipePageTurnEnabled) =>
+                    onUpdateSettings({ swipePageTurnEnabled })
+                  }
+                  label="Page swipe animation (phone & touch)"
+                  description="Swipe left or right to peel and turn pages interactively on phones. Turn off to disable swipe turning."
+                />
+
+                <M3Switch
+                  id="setting-auto-spread"
+                  checked={settings.autoTwoPageByWindowShape}
+                  onChange={(autoTwoPageByWindowShape) =>
+                    onUpdateSettings({ autoTwoPageByWindowShape })
+                  }
+                  label="Auto 2-page view by window shape"
+                  description="Uses 2-page book spread on wide landscape windows and 1-page view on portrait screens."
+                />
+              </div>
+
+              {settings.pageAnimationEnabled && (
+                <div className="space-y-2.5">
+                  <h3 className="text-sm font-semibold">Animation style</h3>
+                  <div className="grid grid-cols-3 gap-2.5">
+                    {(
+                      [
+                        { id: 'curl', label: '3D Page Curl' },
+                        { id: 'slide', label: 'Smooth Slide' },
+                        { id: 'fade', label: 'Crossfade' },
+                      ] as Array<{ id: PageAnimationStyle; label: string }>
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() =>
+                          onUpdateSettings({ pageAnimationStyle: opt.id })
+                        }
+                        aria-pressed={settings.pageAnimationStyle === opt.id}
+                        className={`min-h-[44px] rounded-2xl border px-3 text-xs sm:text-sm font-medium transition-colors ${
+                          settings.pageAnimationStyle === opt.id
+                            ? 'border-[var(--m3-primary)] bg-[var(--m3-primary-container)] text-[var(--m3-on-primary-container)] font-semibold'
+                            : 'border-[var(--m3-outline-variant)] bg-[var(--m3-surface-low)] text-[var(--m3-on-surface)]'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {!settings.autoTwoPageByWindowShape && (
+                <div className="space-y-2.5">
+                  <h3 className="text-sm font-semibold">Fixed page layout</h3>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {(
+                      [
+                        { id: 'single', label: 'Always 1-Page View' },
+                        { id: 'double', label: 'Always 2-Page Spread' },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => onUpdateSettings({ manualSpreadMode: opt.id })}
+                        aria-pressed={settings.manualSpreadMode === opt.id}
+                        className={`min-h-[44px] rounded-2xl border px-4 text-xs sm:text-sm font-medium ${
+                          settings.manualSpreadMode === opt.id
+                            ? 'border-[var(--m3-primary)] bg-[var(--m3-primary-container)] text-[var(--m3-on-primary-container)] font-semibold'
+                            : 'border-[var(--m3-outline-variant)] bg-[var(--m3-surface-low)] text-[var(--m3-on-surface)]'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Page Margins */}
+              <div className="space-y-2.5">
+                <h3 className="text-sm font-semibold">Page margins</h3>
+                <div className="grid grid-cols-3 gap-2.5">
+                  {(
+                    [
+                      { id: 'compact', label: 'Compact' },
+                      { id: 'standard', label: 'Standard' },
+                      { id: 'wide', label: 'Generous' },
+                    ] as Array<{ id: PageMarginPreset; label: string }>
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => onUpdateSettings({ pageMargins: opt.id })}
+                      aria-pressed={settings.pageMargins === opt.id}
+                      className={`min-h-[44px] rounded-2xl border px-3 text-xs sm:text-sm font-medium ${
+                        settings.pageMargins === opt.id
+                          ? 'border-[var(--m3-primary)] bg-[var(--m3-primary-container)] text-[var(--m3-on-primary-container)] font-semibold'
+                          : 'border-[var(--m3-outline-variant)] bg-[var(--m3-surface-low)] text-[var(--m3-on-surface)]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Small-screen Library Preview Columns */}
+              <div className="space-y-2.5">
+                <div>
+                  <h3 className="text-sm font-semibold">Library books per row (small screen)</h3>
+                  <p className="mt-0.5 text-xs text-[var(--m3-on-surface-variant)]">
+                    Choose how many book previews appear side-by-side on mobile screens.
+                  </p>
+                </div>
+                <div className="grid grid-cols-4 gap-2.5">
+                  {([1, 2, 3, 4] as MobileBooksPerRow[]).map((cols) => (
+                    <button
+                      key={cols}
+                      type="button"
+                      onClick={() => onUpdateSettings({ mobileBooksPerRow: cols })}
+                      aria-pressed={settings.mobileBooksPerRow === cols}
+                      className={`min-h-[44px] rounded-2xl border px-3 text-xs sm:text-sm font-medium tabular-nums ${
+                        settings.mobileBooksPerRow === cols
+                          ? 'border-[var(--m3-primary)] bg-[var(--m3-primary-container)] text-[var(--m3-on-primary-container)] font-semibold'
+                          : 'border-[var(--m3-outline-variant)] bg-[var(--m3-surface-low)] text-[var(--m3-on-surface)]'
+                      }`}
+                    >
+                      {cols} {cols === 1 ? 'book' : 'books'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </>
+          )}
+
+          {activeTab === 'about' && (
+            <div className="overflow-hidden rounded-2xl bg-[var(--m3-surface-low)] divide-y divide-[var(--m3-outline-variant)]/50">
+              {aboutItems.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setExpandedAbout(item.id)}
+                  className="flex min-h-[68px] w-full items-center justify-between gap-4 px-4 py-3.5 text-left transition-colors hover:bg-[var(--m3-surface-container)] active:bg-[var(--m3-surface-high)]"
+                >
+                  <div className="min-w-0">
+                    <span className="block text-sm font-semibold text-[var(--m3-on-surface)]">
+                      {item.heading}
+                    </span>
+                    <span className="mt-0.5 block text-xs text-[var(--m3-on-surface-variant)]">
+                      {item.subtitle}
+                    </span>
+                  </div>
+                  <ChevronRight
+                    className="h-4 w-4 shrink-0 text-[var(--m3-on-surface-variant)]"
+                    aria-hidden="true"
+                  />
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {expandedAbout && (
+        <AboutDetailPage
+          section={expandedAbout}
+          onBack={() => setExpandedAbout(null)}
+          onCloseAll={onClose}
+        />
+      )}
+    </div>
+  );
+}
