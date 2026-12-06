@@ -24,9 +24,15 @@ qt_add_qml_module(pustak-reader
     VERSION 1.0
     QML_FILES
         qml/Main.qml
+        qml/ThemePalette.qml
+        qml/M3Icon.qml
+        qml/M3SwitchRow.qml
+        qml/TopAppBar.qml
         qml/LibraryView.qml
+        qml/NotesArchiveView.qml
         qml/BookReaderView.qml
         qml/SettingsSheet.qml
+        qml/AboutDetailPage.qml
 )
 
 target_link_libraries(pustak-reader PRIVATE

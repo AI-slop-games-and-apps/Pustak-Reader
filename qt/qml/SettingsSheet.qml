@@ -1,121 +1,948 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import QtQuick.Layouts
 
-Dialog {
-    id: settingsDialog
-    property var settings
+Popup {
+    id: settingsSheet
+    required property var theme
+    required property var settings
 
-    title: qsTr("Reader Settings")
+    property string activeTab: "appearance"
+
+    signal openAboutDetail(string sectionId)
+
+    readonly property bool isMobile: parent ? parent.width < 640 : true
+
+    parent: Overlay.overlay
     modal: true
-    anchors.centerIn: parent
-    width: Math.min(parent.width - 24, 520)
-    height: Math.min(parent.height - 48, 560)
-    standardButtons: Dialog.Close
+    focus: true
+    padding: 0
+    margins: 0
+    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
-    ColumnLayout {
-        anchors.fill: parent
-        spacing: 12
+    width: parent ? (isMobile ? parent.width : Math.min(parent.width - 48, 640)) : 380
+    height: parent ? Math.min(parent.height * (isMobile ? 0.90 : 0.86), 720) : 640
+    x: parent ? Math.round((parent.width - width) / 2) : 0
+    y: parent ? (isMobile ? (parent.height - height) : Math.round((parent.height - height) / 2)) : 0
 
-        TabBar {
-            id: sectionBar
+    Overlay.modal: Rectangle {
+        color: "#80000000"
+    }
+
+    background: Item {
+        Rectangle {
+            anchors.fill: parent
+            radius: 28
+            color: settingsSheet.theme.surface
+            border.width: 1
+            border.color: settingsSheet.theme.outlineVariant
+        }
+        // Square off bottom corners seamlessly on mobile bottom sheet
+        Rectangle {
+            visible: settingsSheet.isMobile
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            height: 28
+            color: settingsSheet.theme.surface
+        }
+    }
+
+    contentItem: ColumnLayout {
+        spacing: 0
+
+        // Mobile grab handle
+        Item {
+            visible: settingsSheet.isMobile
             Layout.fillWidth: true
-            TabButton { text: qsTr("Appearance") }
-            TabButton { text: qsTr("Layout") }
-            TabButton { text: qsTr("About") }
+            implicitHeight: 16
+
+            Rectangle {
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.bottom: parent.bottom
+                width: 40
+                height: 4
+                radius: 2
+                color: settingsSheet.theme.outlineVariant
+            }
         }
 
-        StackLayout {
+        // Header
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.leftMargin: settingsSheet.isMobile ? 16 : 24
+            Layout.rightMargin: settingsSheet.isMobile ? 10 : 18
+            Layout.topMargin: settingsSheet.isMobile ? 12 : 20
+            Layout.bottomMargin: 12
+            spacing: 8
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 2
+
+                Text {
+                    text: qsTr("Reader Settings")
+                    color: settingsSheet.theme.onSurface
+                    font.pixelSize: 20
+                    font.weight: Font.DemiBold
+                }
+
+                Text {
+                    text: qsTr("Customize fonts, colors, page layout, and animation behavior")
+                    color: settingsSheet.theme.onSurfaceVariant
+                    font.pixelSize: 12
+                    wrapMode: Text.WordWrap
+                    Layout.fillWidth: true
+                }
+            }
+
+            Rectangle {
+                implicitWidth: 44
+                implicitHeight: 44
+                radius: 22
+                color: closeArea.pressed ? settingsSheet.theme.surfaceHigh : "transparent"
+
+                M3Icon {
+                    anchors.centerIn: parent
+                    name: "close"
+                    iconColor: settingsSheet.theme.onSurfaceVariant
+                    width: 20
+                    height: 20
+                }
+
+                MouseArea {
+                    id: closeArea
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: settingsSheet.close()
+                }
+            }
+        }
+
+        // Material 3 Segmented 4-Tab Pill Bar (proportional widths so "Appearance" NEVER clips!)
+        Item {
+            Layout.fillWidth: true
+            Layout.leftMargin: settingsSheet.isMobile ? 16 : 24
+            Layout.rightMargin: settingsSheet.isMobile ? 16 : 24
+            Layout.bottomMargin: 14
+            implicitHeight: 46
+
+            Rectangle {
+                anchors.fill: parent
+                radius: 23
+                color: settingsSheet.theme.surfaceLow
+                border.width: 1
+                border.color: settingsSheet.theme.outlineVariant
+
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.margins: 4
+                    spacing: 2
+
+                    Repeater {
+                        model: [
+                            { id: "appearance", label: qsTr("Appearance") },
+                            { id: "typography", label: qsTr("Fonts") },
+                            { id: "layout", label: qsTr("Layout") },
+                            { id: "about", label: qsTr("About") }
+                        ]
+
+                        delegate: Rectangle {
+                            required property var modelData
+                            readonly property bool selected: settingsSheet.activeTab === modelData.id
+
+                            Layout.fillHeight: true
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: tabText.implicitWidth + 18
+                            Layout.preferredWidth: tabText.implicitWidth + 24
+                            radius: 19
+                            color: selected ? settingsSheet.theme.secondaryContainer : "transparent"
+
+                            Behavior on color { ColorAnimation { duration: 140 } }
+
+                            Text {
+                                id: tabText
+                                anchors.centerIn: parent
+                                text: modelData.label
+                                color: selected ? settingsSheet.theme.onSecondaryContainer : settingsSheet.theme.onSurfaceVariant
+                                font.pixelSize: settingsSheet.isMobile ? 12 : 13
+                                font.weight: selected ? Font.DemiBold : Font.Medium
+                            }
+
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: settingsSheet.activeTab = modelData.id
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Scrollable Tab Body
+        Flickable {
+            id: bodyFlick
             Layout.fillWidth: true
             Layout.fillHeight: true
-            currentIndex: sectionBar.currentIndex
+            clip: true
+            contentWidth: width
+            contentHeight: tabBodyCol.implicitHeight + 28
 
-            // Appearance
             ColumnLayout {
-                spacing: 8
-                Switch {
-                    text: qsTr("Dark mode for night reading")
-                    checked: settings.darkMode
-                    onToggled: {
-                        settings.darkMode = checked
-                        settings.paperColor = checked ? "#191E23" : "#FCFAF6"
-                    }
-                }
-                Switch {
-                    text: qsTr("Follow system color palette")
-                    checked: settings.followSystemPalette
-                    onToggled: settings.followSystemPalette = checked
-                }
-                RowLayout {
-                    Label { text: qsTr("Font size: ") + settings.fontSize + "px" }
-                    Slider {
-                        from: 14
-                        to: 26
-                        stepSize: 1
-                        value: settings.fontSize
-                        onMoved: settings.fontSize = Math.round(value)
+                id: tabBodyCol
+                width: parent.width - (settingsSheet.isMobile ? 32 : 48)
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.top: parent.top
+                spacing: 18
+
+                // === TAB 1: APPEARANCE ===
+                ColumnLayout {
+                    visible: settingsSheet.activeTab === "appearance"
+                    Layout.fillWidth: true
+                    spacing: 18
+
+                    // Toggle group card
+                    Rectangle {
                         Layout.fillWidth: true
+                        implicitHeight: appSwitchCol.implicitHeight + 8
+                        radius: 20
+                        color: settingsSheet.theme.surfaceLow
+
+                        ColumnLayout {
+                            id: appSwitchCol
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            anchors.leftMargin: 16
+                            anchors.rightMargin: 16
+                            anchors.topMargin: 4
+                            spacing: 0
+
+                            M3SwitchRow {
+                                theme: settingsSheet.theme
+                                label: qsTr("Dark mode for night reading")
+                                description: qsTr("Switches the entire Material 3 interface and reading canvas to low-glare dark surfaces.")
+                                checked: settingsSheet.settings.darkMode
+                                onToggled: function(nextDark) {
+                                    settingsSheet.settings.darkMode = nextDark
+                                    if (nextDark) {
+                                        if (settingsSheet.settings.paperTheme !== "oled-black") {
+                                            settingsSheet.settings.paperTheme = "night-slate"
+                                        }
+                                    } else {
+                                        if (settingsSheet.settings.paperTheme === "night-slate" || settingsSheet.settings.paperTheme === "oled-black") {
+                                            settingsSheet.settings.paperTheme = "alabaster"
+                                        }
+                                    }
+                                }
+                            }
+
+                            M3SwitchRow {
+                                theme: settingsSheet.theme
+                                label: qsTr("Follow system color palette")
+                                description: qsTr("Uses your Android Material You or Linux desktop accent color to subtly theme toggles, tabs, and controls when available.")
+                                checked: settingsSheet.settings.followSystemPalette
+                                onToggled: function(nextVal) {
+                                    settingsSheet.settings.followSystemPalette = nextVal
+                                }
+                            }
+
+                            M3SwitchRow {
+                                theme: settingsSheet.theme
+                                label: qsTr("Warm amber night filter")
+                                description: qsTr("Applies a gentle warm tint over book pages to ease eye strain in dark rooms.")
+                                checked: settingsSheet.settings.warmNightFilter
+                                showDivider: false
+                                onToggled: function(nextVal) {
+                                    settingsSheet.settings.warmNightFilter = nextVal
+                                }
+                            }
+                        }
+                    }
+
+                    // Material You Accent Palette
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 10
+
+                        RowLayout {
+                            Layout.fillWidth: true
+
+                            Text {
+                                text: qsTr("Material You Accent Palette")
+                                color: settingsSheet.theme.onSurface
+                                font.pixelSize: 14
+                                font.weight: Font.DemiBold
+                                Layout.fillWidth: true
+                            }
+
+                            Row {
+                                visible: settingsSheet.settings.followSystemPalette
+                                spacing: 6
+
+                                Rectangle {
+                                    visible: settingsSheet.theme.hasSystemAccent
+                                    width: 12
+                                    height: 12
+                                    radius: 6
+                                    color: settingsSheet.theme.systemSeedColor
+                                    border.width: 1
+                                    border.color: "#33000000"
+                                    anchors.verticalCenter: parent.verticalCenter
+                                }
+
+                                Text {
+                                    text: settingsSheet.theme.hasSystemAccent ? qsTr("Using system accent") : qsTr("System unavailable")
+                                    color: settingsSheet.theme.onSurfaceVariant
+                                    font.pixelSize: 11
+                                    anchors.verticalCenter: parent.verticalCenter
+                                }
+                            }
+                        }
+
+                        GridLayout {
+                            Layout.fillWidth: true
+                            columns: settingsSheet.isMobile ? 2 : 4
+                            columnSpacing: 10
+                            rowSpacing: 10
+
+                            Repeater {
+                                model: [
+                                    { id: "sage", label: qsTr("Forest Sage"), swatch: "#2f5d46" },
+                                    { id: "indigo", label: qsTr("Deep Indigo"), swatch: "#3b4f92" },
+                                    { id: "clay", label: qsTr("Terracotta"), swatch: "#8a432b" },
+                                    { id: "teal", label: qsTr("Ocean Teal"), swatch: "#1a626a" }
+                                ]
+
+                                delegate: Rectangle {
+                                    required property var modelData
+                                    readonly property bool active: !settingsSheet.settings.followSystemPalette
+                                        && settingsSheet.settings.accentTheme === modelData.id
+                                    Layout.fillWidth: true
+                                    implicitHeight: 48
+                                    radius: 16
+                                    color: active ? settingsSheet.theme.primaryContainer : settingsSheet.theme.surfaceLow
+                                    border.width: active ? 1.5 : 1
+                                    border.color: active ? settingsSheet.theme.primary : settingsSheet.theme.outlineVariant
+
+                                    RowLayout {
+                                        anchors.fill: parent
+                                        anchors.leftMargin: 12
+                                        anchors.rightMargin: 10
+                                        spacing: 8
+
+                                        Rectangle {
+                                            width: 16
+                                            height: 16
+                                            radius: 8
+                                            color: modelData.swatch
+                                            border.width: 1
+                                            border.color: "#28000000"
+                                        }
+
+                                        Text {
+                                            text: modelData.label
+                                            color: active ? settingsSheet.theme.onPrimaryContainer : settingsSheet.theme.onSurface
+                                            font.pixelSize: 12
+                                            font.weight: active ? Font.DemiBold : Font.Medium
+                                            elide: Text.ElideRight
+                                            Layout.fillWidth: true
+                                        }
+                                    }
+
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            settingsSheet.settings.accentTheme = modelData.id
+                                            settingsSheet.settings.followSystemPalette = false
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Reading Paper Surface
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 10
+
+                        Text {
+                            text: qsTr("Reading Paper Surface")
+                            color: settingsSheet.theme.onSurface
+                            font.pixelSize: 14
+                            font.weight: Font.DemiBold
+                        }
+
+                        GridLayout {
+                            Layout.fillWidth: true
+                            columns: settingsSheet.isMobile ? 2 : 5
+                            columnSpacing: 10
+                            rowSpacing: 10
+
+                            Repeater {
+                                model: [
+                                    { id: "alabaster", label: qsTr("Alabaster"), bg: "#fcfaf6", fg: "#1e1c1a", border: "#dfd9ce", dark: false },
+                                    { id: "sepia", label: qsTr("Warm Sepia"), bg: "#f5ecd9", fg: "#33291e", border: "#dac9ad", dark: false },
+                                    { id: "sage-paper", label: qsTr("Soft Sage"), bg: "#eef3ee", fg: "#1c261f", border: "#cdd9ce", dark: false },
+                                    { id: "night-slate", label: qsTr("Night Slate"), bg: "#191e23", fg: "#dce3ea", border: "#313a43", dark: true },
+                                    { id: "oled-black", label: qsTr("OLED Black"), bg: "#090a0b", fg: "#d4d8dc", border: "#272b30", dark: true }
+                                ]
+
+                                delegate: Rectangle {
+                                    required property var modelData
+                                    readonly property bool active: settingsSheet.settings.paperTheme === modelData.id
+                                    Layout.fillWidth: true
+                                    implicitHeight: 68
+                                    radius: 16
+                                    color: modelData.bg
+                                    border.width: active ? 2 : 1.5
+                                    border.color: active ? settingsSheet.theme.primary : modelData.border
+
+                                    ColumnLayout {
+                                        anchors.fill: parent
+                                        anchors.margins: 12
+
+                                        M3Icon {
+                                            name: modelData.dark ? "moon" : "sun"
+                                            iconColor: modelData.fg
+                                            width: 15
+                                            height: 15
+                                            opacity: 0.85
+                                        }
+
+                                        Item { Layout.fillHeight: true }
+
+                                        Text {
+                                            text: modelData.label
+                                            color: modelData.fg
+                                            font.pixelSize: 12
+                                            font.weight: Font.DemiBold
+                                            elide: Text.ElideRight
+                                            Layout.fillWidth: true
+                                        }
+                                    }
+
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            settingsSheet.settings.paperTheme = modelData.id
+                                            settingsSheet.settings.darkMode = modelData.dark
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
-                Item { Layout.fillHeight: true }
-            }
 
-            // Layout
-            ColumnLayout {
-                spacing: 8
-                Switch {
-                    text: qsTr("Page change animation")
-                    checked: settings.pageAnimationEnabled
-                    onToggled: settings.pageAnimationEnabled = checked
-                }
-                Switch {
-                    text: qsTr("Page swipe animation")
-                    checked: settings.swipePageTurnEnabled
-                    onToggled: settings.swipePageTurnEnabled = checked
-                }
-                Switch {
-                    text: qsTr("Auto 2-page view by window shape")
-                    checked: settings.autoTwoPageByShape
-                    onToggled: settings.autoTwoPageByShape = checked
-                }
-                Item { Layout.fillHeight: true }
-            }
+                // === TAB 2: FONTS ===
+                ColumnLayout {
+                    visible: settingsSheet.activeTab === "typography"
+                    Layout.fillWidth: true
+                    spacing: 16
 
-            // About
-            ColumnLayout {
-                spacing: 10
-                Label {
-                    text: qsTr("Storage Policy")
-                    font.bold: true
+                    Text {
+                        text: qsTr("Reading Typeface")
+                        color: settingsSheet.theme.onSurface
+                        font.pixelSize: 14
+                        font.weight: Font.DemiBold
+                    }
+
+                    GridLayout {
+                        Layout.fillWidth: true
+                        columns: settingsSheet.isMobile ? 1 : 2
+                        columnSpacing: 10
+                        rowSpacing: 10
+
+                        Repeater {
+                            model: [
+                                { id: "lora", label: "Lora Serif", fam: "serif" },
+                                { id: "source", label: "Source Serif 4", fam: "serif" },
+                                { id: "sans", label: "Plus Jakarta Sans", fam: "sans-serif" },
+                                { id: "mono", label: "JetBrains Mono", fam: "monospace" }
+                            ]
+
+                            delegate: Rectangle {
+                                required property var modelData
+                                readonly property bool active: settingsSheet.settings.fontFamily === modelData.id
+                                Layout.fillWidth: true
+                                implicitHeight: 48
+                                radius: 16
+                                color: active ? settingsSheet.theme.primaryContainer : settingsSheet.theme.surfaceLow
+                                border.width: active ? 1.5 : 1
+                                border.color: active ? settingsSheet.theme.primary : settingsSheet.theme.outlineVariant
+
+                                RowLayout {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 16
+                                    anchors.rightMargin: 16
+
+                                    Text {
+                                        text: modelData.label
+                                        color: active ? settingsSheet.theme.onPrimaryContainer : settingsSheet.theme.onSurface
+                                        font.family: modelData.fam
+                                        font.pixelSize: 14
+                                        font.weight: Font.DemiBold
+                                        Layout.fillWidth: true
+                                    }
+
+                                    Text {
+                                        text: "Aa"
+                                        color: active ? settingsSheet.theme.onPrimaryContainer : settingsSheet.theme.onSurfaceVariant
+                                        font.family: modelData.fam
+                                        font.pixelSize: 16
+                                    }
+                                }
+
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: settingsSheet.settings.fontFamily = modelData.id
+                                }
+                            }
+                        }
+                    }
+
+                    // Font size & Line spacing sliders
+                    Rectangle {
+                        Layout.fillWidth: true
+                        implicitHeight: sliderCol.implicitHeight + 28
+                        radius: 20
+                        color: settingsSheet.theme.surfaceLow
+
+                        ColumnLayout {
+                            id: sliderCol
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            anchors.margins: 16
+                            spacing: 12
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Text { text: qsTr("Font size"); color: settingsSheet.theme.onSurface; font.pixelSize: 13; font.weight: Font.Medium; Layout.fillWidth: true }
+                                Text { text: Math.round(Number(settingsSheet.settings.fontSize)) + "px"; color: settingsSheet.theme.onSurface; font.pixelSize: 13; font.weight: Font.DemiBold }
+                            }
+
+                            Slider {
+                                Layout.fillWidth: true
+                                from: 14
+                                to: 26
+                                stepSize: 1
+                                value: Number(settingsSheet.settings.fontSize)
+                                onMoved: settingsSheet.settings.fontSize = Math.round(value)
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Text { text: qsTr("Line spacing"); color: settingsSheet.theme.onSurface; font.pixelSize: 13; font.weight: Font.Medium; Layout.fillWidth: true }
+                                Text { text: Number(settingsSheet.settings.lineHeight).toFixed(2); color: settingsSheet.theme.onSurface; font.pixelSize: 13; font.weight: Font.DemiBold }
+                            }
+
+                            Slider {
+                                Layout.fillWidth: true
+                                from: 1.35
+                                to: 2.15
+                                stepSize: 0.05
+                                value: Number(settingsSheet.settings.lineHeight)
+                                onMoved: settingsSheet.settings.lineHeight = value
+                            }
+                        }
+                    }
+
+                    // Text Alignment
+                    RowLayout {
+                        Layout.fillWidth: true
+
+                        Text {
+                            text: qsTr("Text alignment")
+                            color: settingsSheet.theme.onSurface
+                            font.pixelSize: 14
+                            font.weight: Font.DemiBold
+                            Layout.fillWidth: true
+                        }
+
+                        Rectangle {
+                            implicitWidth: 196
+                            implicitHeight: 40
+                            radius: 20
+                            color: settingsSheet.theme.surfaceLow
+                            border.width: 1
+                            border.color: settingsSheet.theme.outlineVariant
+
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.margins: 3
+                                spacing: 2
+
+                                Repeater {
+                                    model: [
+                                        { id: "left", label: qsTr("Left aligned") },
+                                        { id: "justify", label: qsTr("Justified") }
+                                    ]
+                                    delegate: Rectangle {
+                                        required property var modelData
+                                        readonly property bool sel: settingsSheet.settings.textAlign === modelData.id
+                                        Layout.fillWidth: true
+                                        Layout.fillHeight: true
+                                        radius: 17
+                                        color: sel ? settingsSheet.theme.secondaryContainer : "transparent"
+                                        Text {
+                                            anchors.centerIn: parent
+                                            text: modelData.label
+                                            color: sel ? settingsSheet.theme.onSecondaryContainer : settingsSheet.theme.onSurfaceVariant
+                                            font.pixelSize: 12
+                                            font.weight: sel ? Font.DemiBold : Font.Medium
+                                        }
+                                        MouseArea {
+                                            anchors.fill: parent
+                                            onClicked: settingsSheet.settings.textAlign = modelData.id
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Live Reading Preview
+                    Rectangle {
+                        Layout.fillWidth: true
+                        implicitHeight: samplePreviewText.implicitHeight + 36
+                        radius: 18
+                        color: settingsSheet.theme.paperBackground
+                        border.width: 1
+                        border.color: settingsSheet.theme.paperBorder
+
+                        Text {
+                            id: samplePreviewText
+                            anchors.fill: parent
+                            anchors.margins: 18
+                            text: qsTr("Every memorable room begins long before its four walls are measured. It begins at the threshold where exterior glare yields to tempered interior calm.")
+                            color: settingsSheet.theme.paperForeground
+                            font.family: settingsSheet.settings.fontFamily === "sans" ? "sans-serif" : (settingsSheet.settings.fontFamily === "mono" ? "monospace" : "serif")
+                            font.pixelSize: settingsSheet.settings.fontSize
+                            lineHeight: settingsSheet.settings.lineHeight
+                            horizontalAlignment: settingsSheet.settings.textAlign === "justify" ? Text.AlignJustify : Text.AlignLeft
+                            wrapMode: Text.WordWrap
+                        }
+                    }
                 }
-                Label {
-                    text: bookManager.storagePolicyDescription
-                    wrapMode: Text.WordWrap
-                    opacity: 0.8
+
+                // === TAB 3: LAYOUT ===
+                ColumnLayout {
+                    visible: settingsSheet.activeTab === "layout"
                     Layout.fillWidth: true
+                    spacing: 16
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        implicitHeight: laySwitchCol.implicitHeight + 8
+                        radius: 20
+                        color: settingsSheet.theme.surfaceLow
+
+                        ColumnLayout {
+                            id: laySwitchCol
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            anchors.leftMargin: 16
+                            anchors.rightMargin: 16
+                            anchors.topMargin: 4
+                            spacing: 0
+
+                            M3SwitchRow {
+                                theme: settingsSheet.theme
+                                label: qsTr("Page change animation")
+                                description: qsTr("Smooth animated transitions when turning pages. Turn off for instant page swaps.")
+                                checked: settingsSheet.settings.pageAnimationEnabled
+                                onToggled: function(v) { settingsSheet.settings.pageAnimationEnabled = v }
+                            }
+
+                            M3SwitchRow {
+                                theme: settingsSheet.theme
+                                label: qsTr("Page swipe animation (phone & touch)")
+                                description: qsTr("Swipe left or right to peel and turn pages interactively on phones.")
+                                checked: settingsSheet.settings.swipePageTurnEnabled
+                                onToggled: function(v) { settingsSheet.settings.swipePageTurnEnabled = v }
+                            }
+
+                            M3SwitchRow {
+                                theme: settingsSheet.theme
+                                label: qsTr("Auto 2-page view by window shape")
+                                description: qsTr("Uses 2-page spread on wide landscape windows and 1-page view on portrait screens.")
+                                checked: settingsSheet.settings.autoTwoPageByShape
+                                showDivider: false
+                                onToggled: function(v) { settingsSheet.settings.autoTwoPageByShape = v }
+                            }
+                        }
+                    }
+
+                    // Animation style
+                    ColumnLayout {
+                        visible: settingsSheet.settings.pageAnimationEnabled
+                        Layout.fillWidth: true
+                        spacing: 8
+
+                        Text { text: qsTr("Animation style"); color: settingsSheet.theme.onSurface; font.pixelSize: 14; font.weight: Font.DemiBold }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
+
+                            Repeater {
+                                model: [
+                                    { id: "curl", label: qsTr("3D Page Curl") },
+                                    { id: "slide", label: qsTr("Smooth Slide") },
+                                    { id: "fade", label: qsTr("Crossfade") }
+                                ]
+                                delegate: Rectangle {
+                                    required property var modelData
+                                    readonly property bool sel: settingsSheet.settings.pageAnimationStyle === modelData.id
+                                    Layout.fillWidth: true
+                                    implicitHeight: 44
+                                    radius: 16
+                                    color: sel ? settingsSheet.theme.primaryContainer : settingsSheet.theme.surfaceLow
+                                    border.width: sel ? 1.5 : 1
+                                    border.color: sel ? settingsSheet.theme.primary : settingsSheet.theme.outlineVariant
+
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: modelData.label
+                                        color: sel ? settingsSheet.theme.onPrimaryContainer : settingsSheet.theme.onSurface
+                                        font.pixelSize: 12
+                                        font.weight: sel ? Font.DemiBold : Font.Medium
+                                    }
+
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        onClicked: settingsSheet.settings.pageAnimationStyle = modelData.id
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Fixed layout when auto 2-page is off
+                    ColumnLayout {
+                        visible: !settingsSheet.settings.autoTwoPageByShape
+                        Layout.fillWidth: true
+                        spacing: 8
+
+                        Text { text: qsTr("Fixed page layout"); color: settingsSheet.theme.onSurface; font.pixelSize: 14; font.weight: Font.DemiBold }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
+
+                            Repeater {
+                                model: [
+                                    { forceTwo: false, label: qsTr("Always 1-Page View") },
+                                    { forceTwo: true, label: qsTr("Always 2-Page Spread") }
+                                ]
+                                delegate: Rectangle {
+                                    required property var modelData
+                                    readonly property bool sel: settingsSheet.settings.forceTwoPage === modelData.forceTwo
+                                    Layout.fillWidth: true
+                                    implicitHeight: 44
+                                    radius: 16
+                                    color: sel ? settingsSheet.theme.primaryContainer : settingsSheet.theme.surfaceLow
+                                    border.width: sel ? 1.5 : 1
+                                    border.color: sel ? settingsSheet.theme.primary : settingsSheet.theme.outlineVariant
+
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: modelData.label
+                                        color: sel ? settingsSheet.theme.onPrimaryContainer : settingsSheet.theme.onSurface
+                                        font.pixelSize: 12
+                                        font.weight: sel ? Font.DemiBold : Font.Medium
+                                    }
+
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        onClicked: settingsSheet.settings.forceTwoPage = modelData.forceTwo
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Page Margins
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+
+                        Text { text: qsTr("Page margins"); color: settingsSheet.theme.onSurface; font.pixelSize: 14; font.weight: Font.DemiBold }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
+
+                            Repeater {
+                                model: [
+                                    { id: "compact", label: qsTr("Compact") },
+                                    { id: "standard", label: qsTr("Standard") },
+                                    { id: "wide", label: qsTr("Generous") }
+                                ]
+                                delegate: Rectangle {
+                                    required property var modelData
+                                    readonly property bool sel: settingsSheet.settings.pageMargins === modelData.id
+                                    Layout.fillWidth: true
+                                    implicitHeight: 44
+                                    radius: 16
+                                    color: sel ? settingsSheet.theme.primaryContainer : settingsSheet.theme.surfaceLow
+                                    border.width: sel ? 1.5 : 1
+                                    border.color: sel ? settingsSheet.theme.primary : settingsSheet.theme.outlineVariant
+
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: modelData.label
+                                        color: sel ? settingsSheet.theme.onPrimaryContainer : settingsSheet.theme.onSurface
+                                        font.pixelSize: 12
+                                        font.weight: sel ? Font.DemiBold : Font.Medium
+                                    }
+
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        onClicked: settingsSheet.settings.pageMargins = modelData.id
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Library books per row (small screen)
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+
+                        Text { text: qsTr("Library books per row (small screen)"); color: settingsSheet.theme.onSurface; font.pixelSize: 14; font.weight: Font.DemiBold }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
+
+                            Repeater {
+                                model: [1, 2, 3, 4]
+                                delegate: Rectangle {
+                                    required property int modelData
+                                    readonly property bool sel: settingsSheet.settings.mobileBooksPerRow === modelData
+                                    Layout.fillWidth: true
+                                    implicitHeight: 44
+                                    radius: 16
+                                    color: sel ? settingsSheet.theme.primaryContainer : settingsSheet.theme.surfaceLow
+                                    border.width: sel ? 1.5 : 1
+                                    border.color: sel ? settingsSheet.theme.primary : settingsSheet.theme.outlineVariant
+
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: modelData === 1 ? qsTr("1 book") : qsTr("%1 books").arg(modelData)
+                                        color: sel ? settingsSheet.theme.onPrimaryContainer : settingsSheet.theme.onSurface
+                                        font.pixelSize: 12
+                                        font.weight: sel ? Font.DemiBold : Font.Medium
+                                    }
+
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        onClicked: settingsSheet.settings.mobileBooksPerRow = modelData
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
-                Label {
-                    text: qsTr("About Pustak Reader")
-                    font.bold: true
-                }
-                Label {
-                    text: qsTr("Cross-platform Material 3 ebook reader for EPUB, MOBI, and PDF.")
-                    wrapMode: Text.WordWrap
-                    opacity: 0.8
+
+                // === TAB 4: ABOUT (4-row clickable column expanding full-page) ===
+                Rectangle {
+                    visible: settingsSheet.activeTab === "about"
                     Layout.fillWidth: true
+                    implicitHeight: aboutCol.implicitHeight
+                    radius: 20
+                    color: settingsSheet.theme.surfaceLow
+                    clip: true
+
+                    ColumnLayout {
+                        id: aboutCol
+                        width: parent.width
+                        spacing: 0
+
+                        Repeater {
+                            model: [
+                                { id: "storage", heading: qsTr("Storage Policy"), subtitle: qsTr("Linux copies to ~/Documents/PustakReader/Books; Android uses app storage.") },
+                                { id: "app", heading: qsTr("About Pustak Reader"), subtitle: qsTr("Cross-platform Material 3 ebook reader for EPUB, MOBI, and PDF.") },
+                                { id: "license", heading: qsTr("License"), subtitle: qsTr("GNU General Public License v3.0 (GPLv3)") },
+                                { id: "sources", heading: qsTr("Sources"), subtitle: qsTr("Browse the Qt 6 / QML & C++ project architecture.") }
+                            ]
+
+                            delegate: Rectangle {
+                                required property var modelData
+                                required property int index
+                                Layout.fillWidth: true
+                                implicitHeight: Math.max(68, rowInner.implicitHeight + 24)
+                                color: rowArea.pressed ? settingsSheet.theme.surfaceHigh : "transparent"
+
+                                RowLayout {
+                                    id: rowInner
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    anchors.leftMargin: 16
+                                    anchors.rightMargin: 14
+                                    spacing: 12
+
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 2
+
+                                        Text {
+                                            text: modelData.heading
+                                            color: settingsSheet.theme.onSurface
+                                            font.pixelSize: 14
+                                            font.weight: Font.DemiBold
+                                            Layout.fillWidth: true
+                                        }
+
+                                        Text {
+                                            text: modelData.subtitle
+                                            color: settingsSheet.theme.onSurfaceVariant
+                                            font.pixelSize: 12
+                                            lineHeight: 1.3
+                                            wrapMode: Text.WordWrap
+                                            Layout.fillWidth: true
+                                        }
+                                    }
+
+                                    M3Icon {
+                                        name: "chevronRight"
+                                        iconColor: settingsSheet.theme.onSurfaceVariant
+                                        width: 16
+                                        height: 16
+                                    }
+                                }
+
+                                Rectangle {
+                                    visible: index < 3
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.bottom: parent.bottom
+                                    height: 1
+                                    color: settingsSheet.theme.outlineVariant
+                                    opacity: 0.5
+                                }
+
+                                MouseArea {
+                                    id: rowArea
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: settingsSheet.openAboutDetail(modelData.id)
+                                }
+                            }
+                        }
+                    }
                 }
-                Label {
-                    text: qsTr("License")
-                    font.bold: true
-                }
-                Label {
-                    text: qsTr("GNU General Public License v3.0 (GPL-3.0-or-later)")
-                    wrapMode: Text.WordWrap
-                    opacity: 0.8
-                    Layout.fillWidth: true
-                }
-                Item { Layout.fillHeight: true }
             }
         }
     }

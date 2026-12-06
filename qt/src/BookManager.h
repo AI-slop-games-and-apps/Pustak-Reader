@@ -3,6 +3,7 @@
 #include <QAbstractListModel>
 #include <QStringList>
 #include <QUrl>
+#include <QVariantList>
 #include <QVector>
 
 struct BookItem {
@@ -11,14 +12,26 @@ struct BookItem {
     QString author;
     QString format;      // "epub" | "mobi" | "pdf"
     QString storedPath;  // Copied subfolder path on Android/Linux; path-only on Web
+    QString coverAccent;
+    qint64 fileSizeBytes = 0;
     int currentPage = 0;
     int totalPages = 1;
+};
+
+struct HighlightItem {
+    QString id;
+    QString bookId;
+    int pageNumber = 0;
+    QString excerpt;
+    QString color; // "amber" | "mint" | "sky" | "rose"
+    QString createdAt;
 };
 
 class BookManager : public QAbstractListModel {
     Q_OBJECT
     Q_PROPERTY(QString storagePolicyDescription READ storagePolicyDescription CONSTANT)
     Q_PROPERTY(int count READ count NOTIFY countChanged)
+    Q_PROPERTY(int totalCount READ totalCount NOTIFY countChanged)
 
 public:
     enum Roles {
@@ -27,8 +40,11 @@ public:
         AuthorRole,
         FormatRole,
         StoredPathRole,
+        CoverAccentRole,
+        FileSizeLabelRole,
         CurrentPageRole,
-        TotalPagesRole
+        TotalPagesRole,
+        ProgressPercentRole
     };
 
     explicit BookManager(QObject *parent = nullptr);
@@ -38,20 +54,44 @@ public:
     QHash<int, QByteArray> roleNames() const override;
 
     QString storagePolicyDescription() const;
-    int count() const { return m_books.size(); }
+    int count() const { return m_visibleIndices.size(); }
+    int totalCount() const { return m_books.size(); }
 
+    Q_INVOKABLE void setFilter(const QString &query, const QString &format);
     Q_INVOKABLE bool importBook(const QUrl &sourceUrl);
     Q_INVOKABLE bool removeBook(const QString &bookId);
+    Q_INVOKABLE bool undoLastRemove();
+    Q_INVOKABLE QString lastRemovedTitle() const { return m_hasUndo ? m_lastRemoved.title : QString(); }
+    Q_INVOKABLE void clearUndo();
     Q_INVOKABLE void updateProgress(const QString &bookId, int page);
+    Q_INVOKABLE QVariantMap getBookById(const QString &bookId) const;
     Q_INVOKABLE QStringList loadBookPages(const QString &bookId) const;
+
+    Q_INVOKABLE void addHighlight(const QString &bookId, int pageNumber, const QString &excerpt, const QString &color);
+    Q_INVOKABLE void removeHighlight(const QString &highlightId);
+    Q_INVOKABLE QVariantList highlightsForBook(const QString &bookId) const;
 
 signals:
     void countChanged();
+    void highlightsChanged();
+    void undoChanged();
 
 private:
     QString resolveDestinationDirectory() const;
+    QString formatFileSize(qint64 bytes) const;
+    QString pickCoverAccent(const QString &seed) const;
+    QStringList extractPagesForBook(const BookItem &book) const;
+    void rebuildVisibleIndices();
     void saveIndexMetadata() const;
     void loadIndexMetadata();
+    void saveHighlights() const;
+    void loadHighlights();
 
     QVector<BookItem> m_books;
+    QVector<int> m_visibleIndices;
+    QString m_filterQuery;
+    QString m_filterFormat = QStringLiteral("all");
+    QVector<HighlightItem> m_highlights;
+    BookItem m_lastRemoved;
+    bool m_hasUndo = false;
 };
