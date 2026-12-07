@@ -29,6 +29,9 @@ export const DEFAULT_READER_SETTINGS: ReaderSettings = {
   swipePageTurnEnabled: true,
   directPdfRendering: true,
   readerZoom: 1,
+  pdfPositionLocked: false,
+  pdfPanX: 0,
+  pdfPanY: 0,
 };
 
 /**

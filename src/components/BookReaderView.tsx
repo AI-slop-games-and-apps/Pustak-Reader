@@ -9,6 +9,7 @@ import {
   FileText,
   Highlighter,
   List,
+  Lock,
   Minus,
   Moon,
   Plus,
@@ -18,13 +19,20 @@ import {
   Sun,
   SunMedium,
   Trash2,
+  Unlock,
   X,
   ZoomIn,
 } from 'lucide-react';
+import { DirectPdfViewport } from './DirectPdfViewport';
 import {
   downloadAllNotesAsSeparateFilesZip,
   downloadSeparateNoteFile,
 } from '../lib/fileExports';
+import {
+  clampPdfPanRatio,
+  clampPdfZoom,
+  resolvePageChangePdfViewport,
+} from '../lib/pdfViewport';
 import {
   computeVisiblePageIndices,
   detectSpreadMode,
@@ -180,6 +188,11 @@ export function BookReaderView({
   const [showNotesDrawer, setShowNotesDrawer] = useState(false);
   const [showBrightnessPopover, setShowBrightnessPopover] = useState(false);
   const [showZoomPopover, setShowZoomPopover] = useState(false);
+  const [pdfPan, setPdfPan] = useState<{ x: number; y: number }>(() =>
+    settings.pdfPositionLocked
+      ? { x: settings.pdfPanX ?? 0, y: settings.pdfPanY ?? 0 }
+      : { x: 0, y: 0 }
+  );
   const [draftNoteText, setDraftNoteText] = useState('');
   const [draftQuote, setDraftQuote] = useState('');
   const [noteFormError, setNoteFormError] = useState<string | null>(null);
@@ -265,6 +278,20 @@ export function BookReaderView({
     setNotePageTarget(visibleIndices[0] ?? book.currentPage);
   }, [book.currentPage, visibleIndices]);
 
+  // Apply locked PDF position across ALL pages when turning pages, or reset temporary pan if unlocked
+  const prevPageRef = useRef(book.currentPage);
+  useEffect(() => {
+    if (prevPageRef.current === book.currentPage) return;
+    prevPageRef.current = book.currentPage;
+    const resolved = resolvePageChangePdfViewport({
+      zoom: settings.readerZoom ?? 1,
+      panX: settings.pdfPositionLocked ? (settings.pdfPanX ?? 0) : 0,
+      panY: settings.pdfPositionLocked ? (settings.pdfPanY ?? 0) : 0,
+      locked: Boolean(settings.pdfPositionLocked),
+    });
+    setPdfPan({ x: resolved.panX, y: resolved.panY });
+  }, [book.currentPage, settings.pdfPositionLocked, settings.pdfPanX, settings.pdfPanY, settings.readerZoom]);
+
   const navigatePage = useCallback(
     (direction: 'next' | 'prev') => {
       const target = stepPageIndex(
@@ -347,21 +374,67 @@ export function BookReaderView({
     turnTick,
   ]);
 
-  const zoomFactor = Math.min(2.5, Math.max(0.75, settings.readerZoom ?? 1));
+  const zoomFactor = clampPdfZoom(settings.readerZoom ?? 1);
   const zoomPercent = Math.round(zoomFactor * 100);
+  const pdfPositionLocked = Boolean(settings.pdfPositionLocked);
   const currentFirstPage = pages[visibleIndices[0] ?? 0];
   const isShowingDirectPdf = Boolean(
     settings.directPdfRendering && currentFirstPage?.pdfImageDataUrl
   );
+  const hasCustomZoomOrPan =
+    Math.abs(zoomFactor - 1) > 0.01 ||
+    Math.abs(pdfPan.x) > 0.005 ||
+    Math.abs(pdfPan.y) > 0.005 ||
+    pdfPositionLocked;
+
+  const updatePdfViewport = useCallback(
+    (nextZoom: number, nextPanX: number, nextPanY: number) => {
+      const safeZoom = clampPdfZoom(nextZoom);
+      const clampedPan = clampPdfPanRatio(nextPanX, nextPanY, safeZoom);
+      setPdfPan({ x: clampedPan.panX, y: clampedPan.panY });
+      const patch: Partial<ReaderSettings> = { readerZoom: safeZoom };
+      if (pdfPositionLocked) {
+        patch.pdfPanX = clampedPan.panX;
+        patch.pdfPanY = clampedPan.panY;
+      }
+      onUpdateSettings(patch);
+    },
+    [onUpdateSettings, pdfPositionLocked]
+  );
 
   const adjustZoom = (nextZoom: number) => {
-    const clamped = Math.round(Math.min(2.5, Math.max(0.75, nextZoom)) * 100) / 100;
-    onUpdateSettings({ readerZoom: clamped });
+    updatePdfViewport(nextZoom, pdfPan.x, pdfPan.y);
+  };
+
+  const togglePdfPositionLock = () => {
+    if (pdfPositionLocked) {
+      onUpdateSettings({ pdfPositionLocked: false });
+    } else {
+      const clamped = clampPdfPanRatio(pdfPan.x, pdfPan.y, zoomFactor);
+      setPdfPan({ x: clamped.panX, y: clamped.panY });
+      onUpdateSettings({
+        readerZoom: zoomFactor,
+        pdfPanX: clamped.panX,
+        pdfPanY: clamped.panY,
+        pdfPositionLocked: true,
+      });
+    }
+  };
+
+  const resetZoomAndPosition = () => {
+    setPdfPan({ x: 0, y: 0 });
+    onUpdateSettings({
+      readerZoom: 1,
+      pdfPanX: 0,
+      pdfPanY: 0,
+      pdfPositionLocked: false,
+    });
   };
 
   const handleStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!settings.swipePageTurnEnabled) return;
-    if (isShowingDirectPdf && zoomFactor > 1.04) return;
+    // In Direct PDF mode: unlocked = drag to position page; locked = swipe to turn pages with saved framing!
+    if (isShowingDirectPdf && !pdfPositionLocked) return;
     if (showToc || showNotesDrawer || showBrightnessPopover || showZoomPopover) return;
     if (swipeState.phase === 'settling') return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
@@ -617,28 +690,15 @@ export function BookReaderView({
         <div className="flex-1">
           {settings.directPdfRendering && page.pdfImageDataUrl ? (
             <div className="space-y-4">
-              <div
-                className={
-                  zoomFactor > 1.01
-                    ? 'overflow-auto max-h-[68vh] rounded-lg border border-black/10 bg-white'
-                    : 'flex justify-center'
-                }
-              >
-                <img
-                  src={page.pdfImageDataUrl}
-                  alt={`PDF page ${pageIndex + 1} of ${book.title}`}
-                  style={
-                    zoomFactor > 1.01
-                      ? { width: `${zoomPercent}%`, maxWidth: 'none' }
-                      : { maxHeight: `${Math.round(540 * zoomFactor)}px` }
-                  }
-                  className={
-                    zoomFactor > 1.01
-                      ? 'block h-auto object-contain'
-                      : 'mx-auto w-auto rounded-lg border border-black/10 object-contain shadow-xs'
-                  }
-                />
-              </div>
+              <DirectPdfViewport
+                src={page.pdfImageDataUrl}
+                alt={`PDF page ${pageIndex + 1} of ${book.title}`}
+                zoom={zoomFactor}
+                panX={pdfPan.x}
+                panY={pdfPan.y}
+                locked={pdfPositionLocked}
+                onViewportChange={updatePdfViewport}
+              />
               {highlightMode && page.paragraphs.length > 0 && (
                 <div className="rounded-xl border border-dashed border-[var(--m3-outline-variant)] p-3 text-xs space-y-1.5">
                   <p style={{ color: paper.muted }} className="font-semibold">
@@ -1206,7 +1266,7 @@ export function BookReaderView({
                 <div
                   role="region"
                   aria-label="Zoom controls"
-                  className="absolute bottom-14 left-1/2 z-40 w-64 -translate-x-1/2 sm:left-0 sm:translate-x-0 rounded-3xl border border-[var(--m3-outline-variant)] bg-[var(--m3-surface)] p-4 shadow-xl space-y-3"
+                  className="absolute bottom-14 left-1/2 z-40 w-72 -translate-x-1/2 sm:left-0 sm:translate-x-0 rounded-3xl border border-[var(--m3-outline-variant)] bg-[var(--m3-surface)] p-4 shadow-xl space-y-3"
                 >
                   <div className="flex items-center justify-between text-xs font-semibold">
                     <label htmlFor="reader-zoom-slider">Page Zoom</label>
@@ -1214,8 +1274,8 @@ export function BookReaderView({
                       <span className="tabular-nums">{zoomPercent}%</span>
                       <button
                         type="button"
-                        onClick={() => adjustZoom(1)}
-                        disabled={Math.abs(zoomFactor - 1) <= 0.01}
+                        onClick={resetZoomAndPosition}
+                        disabled={!hasCustomZoomOrPan}
                         className="rounded-full bg-[var(--m3-surface-container)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--m3-on-surface)] hover:bg-[var(--m3-surface-high)] disabled:opacity-40"
                       >
                         Reset
@@ -1236,7 +1296,7 @@ export function BookReaderView({
                       id="reader-zoom-slider"
                       type="range"
                       min={75}
-                      max={250}
+                      max={300}
                       step={5}
                       value={zoomPercent}
                       onChange={(e) => adjustZoom(Number(e.target.value) / 100)}
@@ -1245,16 +1305,76 @@ export function BookReaderView({
                     <button
                       type="button"
                       onClick={() => adjustZoom(zoomFactor + 0.1)}
-                      disabled={zoomFactor >= 2.5}
+                      disabled={zoomFactor >= 3.0}
                       aria-label="Zoom in"
                       className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--m3-surface-container)] text-[var(--m3-on-surface)] hover:bg-[var(--m3-surface-high)] disabled:opacity-40"
                     >
                       <Plus className="h-4 w-4" aria-hidden="true" />
                     </button>
                   </div>
+                  {isShowingDirectPdf && (
+                    <div className="space-y-2 border-t border-[var(--m3-outline-variant)]/50 pt-2.5">
+                      <button
+                        type="button"
+                        onClick={togglePdfPositionLock}
+                        aria-pressed={pdfPositionLocked}
+                        className={`flex min-h-[36px] w-full items-center justify-center gap-2 rounded-full border px-3 text-xs font-medium transition-colors ${
+                          pdfPositionLocked
+                            ? 'border-[var(--m3-primary)] bg-[var(--m3-primary-container)] text-[var(--m3-on-primary-container)] font-semibold'
+                            : 'border-[var(--m3-outline-variant)] bg-[var(--m3-surface-low)] text-[var(--m3-on-surface)] hover:bg-[var(--m3-surface-high)]'
+                        }`}
+                      >
+                        {pdfPositionLocked ? (
+                          <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        ) : (
+                          <Unlock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        )}
+                        {pdfPositionLocked
+                          ? 'Position locked for all pages'
+                          : 'Lock zoom & position for all pages'}
+                      </button>
+                      <p className="text-center text-[11px] text-[var(--m3-on-surface-variant)]">
+                        {pdfPositionLocked
+                          ? 'Swipe left or right to turn pages with this saved framing.'
+                          : 'Pinch to zoom · Drag to adjust position · Lock to save for all pages.'}
+                      </p>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
+
+            {isShowingDirectPdf && (
+              <button
+                type="button"
+                onClick={togglePdfPositionLock}
+                aria-pressed={pdfPositionLocked}
+                aria-label={
+                  pdfPositionLocked
+                    ? 'Unlock PDF page position'
+                    : 'Lock PDF page position for all pages'
+                }
+                title={
+                  pdfPositionLocked
+                    ? 'Position locked for all pages (click to unlock)'
+                    : 'Lock current zoom & page position for all pages'
+                }
+                className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-full px-3 sm:px-4 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap ${
+                  pdfPositionLocked
+                    ? 'bg-[var(--m3-primary-container)] text-[var(--m3-on-primary-container)] ring-1 ring-[var(--m3-primary)] font-semibold'
+                    : 'bg-[var(--m3-surface-container)] text-[var(--m3-on-surface)] hover:bg-[var(--m3-surface-high)]'
+                }`}
+              >
+                {pdfPositionLocked ? (
+                  <Lock className="h-4 w-4 shrink-0" aria-hidden="true" />
+                ) : (
+                  <Unlock className="h-4 w-4 shrink-0" aria-hidden="true" />
+                )}
+                <span className="hidden sm:inline">
+                  {pdfPositionLocked ? 'Locked' : 'Lock'}
+                </span>
+              </button>
+            )}
           </div>
 
           {/* Right Controls: Page Scrubber & Prev/Next Buttons */}

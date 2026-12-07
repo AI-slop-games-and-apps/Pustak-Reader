@@ -33,6 +33,9 @@ ApplicationWindow {
         property bool forceTwoPage: false
         property bool directPdfRendering: true
         property real readerZoom: 1.0
+        property bool pdfPositionLocked: false
+        property real pdfPanX: 0.0
+        property real pdfPanY: 0.0
         property string pageMargins: "standard"
         property real brightness: 1.0
         property int mobileBooksPerRow: 1

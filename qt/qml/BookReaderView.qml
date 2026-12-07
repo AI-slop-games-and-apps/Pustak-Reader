@@ -24,10 +24,27 @@ Item {
     property real swipeOffsetX: 0
     property string activeHighlightColor: "amber"
 
-    readonly property real zoomFactor: Math.max(0.75, Math.min(2.5, Number(settings.readerZoom || 1.0)))
+    readonly property real zoomFactor: Math.max(0.75, Math.min(3.0, Number(settings.readerZoom || 1.0)))
+    property real livePinchScale: 1.0
+    readonly property real effectivePdfZoom: Math.max(0.75, Math.min(3.0, zoomFactor * livePinchScale))
+    readonly property bool pdfPositionLocked: Boolean(settings.pdfPositionLocked)
+    property real pdfPanX: 0.0
+    property real pdfPanY: 0.0
+    readonly property bool hasCustomZoomOrPan: Math.abs(zoomFactor - 1.0) > 0.01
+        || Math.abs(pdfPanX) > 0.005
+        || Math.abs(pdfPanY) > 0.005
+        || pdfPositionLocked
 
     signal backRequested()
     signal openSettings()
+
+    Component.onCompleted: {
+        if (settings.pdfPositionLocked) {
+            var restored = clampPdfPan(Number(settings.pdfPanX || 0.0), Number(settings.pdfPanY || 0.0), zoomFactor)
+            pdfPanX = restored.x
+            pdfPanY = restored.y
+        }
+    }
 
     onUseDirectPdfChanged: {
         if (currentPage >= totalPageCount) {
@@ -47,15 +64,64 @@ Item {
         return "serif"
     }
 
+    function clampPdfPan(nx, ny, z) {
+        var safeZ = Math.max(0.75, Math.min(3.0, z))
+        var maxPan = Math.max(0.35, (safeZ - 1.0) * 0.6 + 0.25)
+        return {
+            x: Math.max(-maxPan, Math.min(maxPan, nx)),
+            y: Math.max(-maxPan, Math.min(maxPan, ny))
+        }
+    }
+
+    function setPdfPan(nx, ny) {
+        var c = clampPdfPan(nx, ny, effectivePdfZoom)
+        pdfPanX = c.x
+        pdfPanY = c.y
+        if (pdfPositionLocked) {
+            settings.pdfPanX = c.x
+            settings.pdfPanY = c.y
+        }
+    }
+
     function setZoom(nextVal) {
-        var clamped = Math.max(0.75, Math.min(2.5, Math.round(nextVal * 20) / 20))
+        var clamped = Math.max(0.75, Math.min(3.0, Math.round(nextVal * 20) / 20))
         settings.readerZoom = clamped
+        var c = clampPdfPan(pdfPanX, pdfPanY, clamped)
+        pdfPanX = c.x
+        pdfPanY = c.y
+        if (pdfPositionLocked) {
+            settings.pdfPanX = c.x
+            settings.pdfPanY = c.y
+        }
+    }
+
+    function togglePdfPositionLock() {
+        if (pdfPositionLocked) {
+            settings.pdfPositionLocked = false
+        } else {
+            var c = clampPdfPan(pdfPanX, pdfPanY, zoomFactor)
+            pdfPanX = c.x
+            pdfPanY = c.y
+            settings.pdfPanX = c.x
+            settings.pdfPanY = c.y
+            settings.pdfPositionLocked = true
+        }
+    }
+
+    function resetZoomAndPosition() {
+        livePinchScale = 1.0
+        settings.readerZoom = 1.0
+        pdfPanX = 0.0
+        pdfPanY = 0.0
+        settings.pdfPanX = 0.0
+        settings.pdfPanY = 0.0
+        settings.pdfPositionLocked = false
     }
 
     function pdfImageUrl(pageIdx, viewportWidth) {
         if (!book || !book.storedPath || pageIdx < 0 || pageIdx >= directPdfPageCount) return ""
         var rawPx = Math.max(640, Math.round(Math.max(320, viewportWidth) * zoomFactor * 1.6))
-        var quantPx = Math.min(2240, Math.ceil(rawPx / 160) * 160)
+        var quantPx = Math.min(2400, Math.ceil(rawPx / 160) * 160)
         return "image://pdfpage/" + pageIdx + "/" + quantPx + "/" + encodeURIComponent(book.storedPath)
     }
 
@@ -64,6 +130,16 @@ Item {
         var next = Math.max(0, Math.min(maxIdx, currentPage + delta))
         if (next === currentPage) return
         currentPage = next
+        if (useDirectPdf) {
+            if (pdfPositionLocked) {
+                var saved = clampPdfPan(Number(settings.pdfPanX || 0.0), Number(settings.pdfPanY || 0.0), zoomFactor)
+                pdfPanX = saved.x
+                pdfPanY = saved.y
+            } else {
+                pdfPanX = 0.0
+                pdfPanY = 0.0
+            }
+        }
         if (book) bookManager.updateProgress(book.bookId, currentPage)
         if (settings.pageAnimationEnabled) {
             if (settings.pageAnimationStyle === "fade") {
@@ -395,7 +471,7 @@ Item {
                 }
 
                 Rectangle {
-                    visible: Math.abs(readerRoot.zoomFactor - 1.0) > 0.01
+                    visible: readerRoot.hasCustomZoomOrPan
                     implicitWidth: resetZoomText.implicitWidth + 16
                     implicitHeight: 26
                     radius: 13
@@ -413,12 +489,12 @@ Item {
                     MouseArea {
                         anchors.fill: parent
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: readerRoot.setZoom(1.0)
+                        onClicked: readerRoot.resetZoomAndPosition()
                     }
                 }
 
                 Text {
-                    text: Math.round(readerRoot.zoomFactor * 100) + "%"
+                    text: Math.round(readerRoot.effectivePdfZoom * 100) + "%"
                     color: readerRoot.theme.primary
                     font.pixelSize: 13
                     font.weight: Font.DemiBold
@@ -455,7 +531,7 @@ Item {
                 Slider {
                     Layout.fillWidth: true
                     from: 0.75
-                    to: 2.5
+                    to: 3.0
                     stepSize: 0.05
                     value: readerRoot.zoomFactor
                     onMoved: readerRoot.setZoom(value)
@@ -482,6 +558,60 @@ Item {
                         cursorShape: Qt.PointingHandCursor
                         onClicked: readerRoot.setZoom(readerRoot.zoomFactor + 0.15)
                     }
+                }
+            }
+
+            // Direct PDF position lock & gesture hint
+            ColumnLayout {
+                visible: readerRoot.useDirectPdf
+                Layout.fillWidth: true
+                spacing: 8
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    implicitHeight: 38
+                    radius: 19
+                    color: readerRoot.pdfPositionLocked ? readerRoot.theme.primaryContainer : readerRoot.theme.surfaceLow
+                    border.width: 1
+                    border.color: readerRoot.pdfPositionLocked ? readerRoot.theme.primary : readerRoot.theme.outlineVariant
+
+                    Row {
+                        anchors.centerIn: parent
+                        spacing: 6
+                        M3Icon {
+                            name: readerRoot.pdfPositionLocked ? "lock" : "unlock"
+                            iconColor: readerRoot.pdfPositionLocked ? readerRoot.theme.onPrimaryContainer : readerRoot.theme.onSurface
+                            width: 15
+                            height: 15
+                            anchors.verticalCenter: parent.verticalCenter
+                        }
+                        Text {
+                            text: readerRoot.pdfPositionLocked
+                                ? qsTr("Position locked for all pages")
+                                : qsTr("Lock zoom & position for all pages")
+                            color: readerRoot.pdfPositionLocked ? readerRoot.theme.onPrimaryContainer : readerRoot.theme.onSurface
+                            font.pixelSize: 12
+                            font.weight: readerRoot.pdfPositionLocked ? Font.DemiBold : Font.Medium
+                            anchors.verticalCenter: parent.verticalCenter
+                        }
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: readerRoot.togglePdfPositionLock()
+                    }
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    text: readerRoot.pdfPositionLocked
+                        ? qsTr("Swipe left or right to turn pages with this saved framing.")
+                        : qsTr("Pinch to zoom · Drag to position · Tap Lock to save for all pages.")
+                    color: readerRoot.theme.onSurfaceVariant
+                    font.pixelSize: 11
+                    wrapMode: Text.WordWrap
+                    horizontalAlignment: Text.AlignHCenter
                 }
             }
         }
@@ -631,8 +761,8 @@ Item {
 
                 DragHandler {
                     id: swipeHandler
-                    // When zoomed in on a Direct PDF page, let horizontal drag pan the page instead of flipping
-                    enabled: readerRoot.settings.swipePageTurnEnabled && !(readerRoot.useDirectPdf && readerRoot.zoomFactor > 1.04)
+                    // In Direct PDF mode: when UNLOCKED, 1-finger drag pans the page; when LOCKED, swipe turns pages cleanly!
+                    enabled: readerRoot.settings.swipePageTurnEnabled && (!readerRoot.useDirectPdf || readerRoot.pdfPositionLocked)
                     target: null
                     yAxis.enabled: false
                     onTranslationChanged: {
@@ -669,31 +799,119 @@ Item {
                         border.color: readerRoot.theme.paperBorder
                         clip: true
 
-                        // Direct PDF page rendering
-                        Flickable {
-                            id: leftPdfFlick
+                        // Direct PDF interactive viewport (pinch-to-zoom + drag-to-position + lock across all pages)
+                        Item {
+                            id: leftPdfViewport
                             visible: readerRoot.useDirectPdf
                             anchors.fill: parent
                             clip: true
-                            boundsBehavior: Flickable.StopAtBounds
-                            contentWidth: Math.max(width, Math.round(width * readerRoot.zoomFactor))
-                            contentHeight: Math.max(height, leftPdfImage.height)
 
                             Image {
                                 id: leftPdfImage
-                                width: leftPdfFlick.contentWidth
-                                height: (implicitWidth > 0 && implicitHeight > 0)
-                                    ? Math.round(width * (implicitHeight / implicitWidth))
-                                    : leftPdfFlick.height
-                                y: height < leftPdfFlick.height ? Math.round((leftPdfFlick.height - height) / 2) : 0
+                                readonly property real imgAspect: (implicitWidth > 0 && implicitHeight > 0)
+                                    ? (implicitWidth / implicitHeight)
+                                    : 0.707
+                                readonly property real fitWidth: (leftPdfViewport.width / Math.max(1, leftPdfViewport.height) > imgAspect)
+                                    ? (leftPdfViewport.height * imgAspect)
+                                    : leftPdfViewport.width
+                                width: Math.max(1, Math.round(fitWidth * readerRoot.effectivePdfZoom))
+                                height: Math.max(1, Math.round(width / imgAspect))
+                                x: Math.round((leftPdfViewport.width - width) / 2 + readerRoot.pdfPanX * leftPdfViewport.width)
+                                y: Math.round((leftPdfViewport.height - height) / 2 + readerRoot.pdfPanY * leftPdfViewport.height)
                                 fillMode: Image.PreserveAspectFit
                                 asynchronous: true
                                 cache: true
                                 smooth: true
                                 mipmap: true
                                 source: readerRoot.useDirectPdf
-                                    ? readerRoot.pdfImageUrl(readerRoot.currentPage, leftPdfFlick.width)
+                                    ? readerRoot.pdfImageUrl(readerRoot.currentPage, leftPdfViewport.width)
                                     : ""
+                            }
+
+                            PinchHandler {
+                                id: leftPdfPinch
+                                enabled: readerRoot.useDirectPdf && !readerRoot.pdfPositionLocked
+                                target: null
+                                minimumScale: 0.25
+                                maximumScale: 4.0
+                                property real startZoom: 1.0
+                                property real lastTargetZoom: 1.0
+                                property real startPanX: 0.0
+                                property real startPanY: 0.0
+
+                                onActiveChanged: {
+                                    if (active) {
+                                        startZoom = readerRoot.zoomFactor
+                                        lastTargetZoom = startZoom
+                                        startPanX = readerRoot.pdfPanX
+                                        startPanY = readerRoot.pdfPanY
+                                        readerRoot.livePinchScale = 1.0
+                                    } else {
+                                        var committed = Math.max(0.75, Math.min(3.0, Math.round(lastTargetZoom * 20) / 20))
+                                        readerRoot.livePinchScale = 1.0
+                                        readerRoot.setZoom(committed)
+                                    }
+                                }
+
+                                onActiveScaleChanged: {
+                                    if (!active) return
+                                    var targetZ = Math.max(0.75, Math.min(3.0, startZoom * activeScale))
+                                    lastTargetZoom = targetZ
+                                    readerRoot.livePinchScale = targetZ / Math.max(0.01, readerRoot.zoomFactor)
+                                    var w = Math.max(1, leftPdfViewport.width)
+                                    var h = Math.max(1, leftPdfViewport.height)
+                                    var focalX = (centroid.position.x / w) - 0.5
+                                    var focalY = (centroid.position.y / h) - 0.5
+                                    var ratio = targetZ / Math.max(0.1, startZoom)
+                                    var nextX = focalX - (focalX - startPanX) * ratio + (activeTranslation.x / w)
+                                    var nextY = focalY - (focalY - startPanY) * ratio + (activeTranslation.y / h)
+                                    readerRoot.setPdfPan(nextX, nextY)
+                                }
+
+                                onActiveTranslationChanged: {
+                                    if (!active) return
+                                    var targetZ = Math.max(0.75, Math.min(3.0, startZoom * activeScale))
+                                    lastTargetZoom = targetZ
+                                    var w = Math.max(1, leftPdfViewport.width)
+                                    var h = Math.max(1, leftPdfViewport.height)
+                                    var focalX = (centroid.position.x / w) - 0.5
+                                    var focalY = (centroid.position.y / h) - 0.5
+                                    var ratio = targetZ / Math.max(0.1, startZoom)
+                                    var nextX = focalX - (focalX - startPanX) * ratio + (activeTranslation.x / w)
+                                    var nextY = focalY - (focalY - startPanY) * ratio + (activeTranslation.y / h)
+                                    readerRoot.setPdfPan(nextX, nextY)
+                                }
+                            }
+
+                            DragHandler {
+                                id: leftPdfDrag
+                                enabled: readerRoot.useDirectPdf && !readerRoot.pdfPositionLocked
+                                target: null
+                                maximumPointCount: 1
+                                property real startPanX: 0.0
+                                property real startPanY: 0.0
+
+                                onActiveChanged: {
+                                    if (active) {
+                                        startPanX = readerRoot.pdfPanX
+                                        startPanY = readerRoot.pdfPanY
+                                    }
+                                }
+
+                                onTranslationChanged: {
+                                    if (!active) return
+                                    var w = Math.max(1, leftPdfViewport.width)
+                                    var h = Math.max(1, leftPdfViewport.height)
+                                    readerRoot.setPdfPan(startPanX + translation.x / w, startPanY + translation.y / h)
+                                }
+                            }
+
+                            WheelHandler {
+                                enabled: readerRoot.useDirectPdf && !readerRoot.pdfPositionLocked
+                                acceptedModifiers: Qt.ControlModifier
+                                onWheel: function(event) {
+                                    readerRoot.setZoom(readerRoot.zoomFactor + (event.angleDelta.y > 0 ? 0.1 : -0.1))
+                                }
                             }
 
                             Text {
@@ -740,30 +958,118 @@ Item {
                         border.color: readerRoot.theme.paperBorder
                         clip: true
 
-                        Flickable {
-                            id: rightPdfFlick
+                        Item {
+                            id: rightPdfViewport
                             visible: readerRoot.useDirectPdf
                             anchors.fill: parent
                             clip: true
-                            boundsBehavior: Flickable.StopAtBounds
-                            contentWidth: Math.max(width, Math.round(width * readerRoot.zoomFactor))
-                            contentHeight: Math.max(height, rightPdfImage.height)
 
                             Image {
                                 id: rightPdfImage
-                                width: rightPdfFlick.contentWidth
-                                height: (implicitWidth > 0 && implicitHeight > 0)
-                                    ? Math.round(width * (implicitHeight / implicitWidth))
-                                    : rightPdfFlick.height
-                                y: height < rightPdfFlick.height ? Math.round((rightPdfFlick.height - height) / 2) : 0
+                                readonly property real imgAspect: (implicitWidth > 0 && implicitHeight > 0)
+                                    ? (implicitWidth / implicitHeight)
+                                    : 0.707
+                                readonly property real fitWidth: (rightPdfViewport.width / Math.max(1, rightPdfViewport.height) > imgAspect)
+                                    ? (rightPdfViewport.height * imgAspect)
+                                    : rightPdfViewport.width
+                                width: Math.max(1, Math.round(fitWidth * readerRoot.effectivePdfZoom))
+                                height: Math.max(1, Math.round(width / imgAspect))
+                                x: Math.round((rightPdfViewport.width - width) / 2 + readerRoot.pdfPanX * rightPdfViewport.width)
+                                y: Math.round((rightPdfViewport.height - height) / 2 + readerRoot.pdfPanY * rightPdfViewport.height)
                                 fillMode: Image.PreserveAspectFit
                                 asynchronous: true
                                 cache: true
                                 smooth: true
                                 mipmap: true
                                 source: (readerRoot.useDirectPdf && rightCard.visible)
-                                    ? readerRoot.pdfImageUrl(readerRoot.currentPage + 1, rightPdfFlick.width)
+                                    ? readerRoot.pdfImageUrl(readerRoot.currentPage + 1, rightPdfViewport.width)
                                     : ""
+                            }
+
+                            PinchHandler {
+                                id: rightPdfPinch
+                                enabled: readerRoot.useDirectPdf && !readerRoot.pdfPositionLocked
+                                target: null
+                                minimumScale: 0.25
+                                maximumScale: 4.0
+                                property real startZoom: 1.0
+                                property real lastTargetZoom: 1.0
+                                property real startPanX: 0.0
+                                property real startPanY: 0.0
+
+                                onActiveChanged: {
+                                    if (active) {
+                                        startZoom = readerRoot.zoomFactor
+                                        lastTargetZoom = startZoom
+                                        startPanX = readerRoot.pdfPanX
+                                        startPanY = readerRoot.pdfPanY
+                                        readerRoot.livePinchScale = 1.0
+                                    } else {
+                                        var committed = Math.max(0.75, Math.min(3.0, Math.round(lastTargetZoom * 20) / 20))
+                                        readerRoot.livePinchScale = 1.0
+                                        readerRoot.setZoom(committed)
+                                    }
+                                }
+
+                                onActiveScaleChanged: {
+                                    if (!active) return
+                                    var targetZ = Math.max(0.75, Math.min(3.0, startZoom * activeScale))
+                                    lastTargetZoom = targetZ
+                                    readerRoot.livePinchScale = targetZ / Math.max(0.01, readerRoot.zoomFactor)
+                                    var w = Math.max(1, rightPdfViewport.width)
+                                    var h = Math.max(1, rightPdfViewport.height)
+                                    var focalX = (centroid.position.x / w) - 0.5
+                                    var focalY = (centroid.position.y / h) - 0.5
+                                    var ratio = targetZ / Math.max(0.1, startZoom)
+                                    var nextX = focalX - (focalX - startPanX) * ratio + (activeTranslation.x / w)
+                                    var nextY = focalY - (focalY - startPanY) * ratio + (activeTranslation.y / h)
+                                    readerRoot.setPdfPan(nextX, nextY)
+                                }
+
+                                onActiveTranslationChanged: {
+                                    if (!active) return
+                                    var targetZ = Math.max(0.75, Math.min(3.0, startZoom * activeScale))
+                                    lastTargetZoom = targetZ
+                                    var w = Math.max(1, rightPdfViewport.width)
+                                    var h = Math.max(1, rightPdfViewport.height)
+                                    var focalX = (centroid.position.x / w) - 0.5
+                                    var focalY = (centroid.position.y / h) - 0.5
+                                    var ratio = targetZ / Math.max(0.1, startZoom)
+                                    var nextX = focalX - (focalX - startPanX) * ratio + (activeTranslation.x / w)
+                                    var nextY = focalY - (focalY - startPanY) * ratio + (activeTranslation.y / h)
+                                    readerRoot.setPdfPan(nextX, nextY)
+                                }
+                            }
+
+                            DragHandler {
+                                id: rightPdfDrag
+                                enabled: readerRoot.useDirectPdf && !readerRoot.pdfPositionLocked
+                                target: null
+                                maximumPointCount: 1
+                                property real startPanX: 0.0
+                                property real startPanY: 0.0
+
+                                onActiveChanged: {
+                                    if (active) {
+                                        startPanX = readerRoot.pdfPanX
+                                        startPanY = readerRoot.pdfPanY
+                                    }
+                                }
+
+                                onTranslationChanged: {
+                                    if (!active) return
+                                    var w = Math.max(1, rightPdfViewport.width)
+                                    var h = Math.max(1, rightPdfViewport.height)
+                                    readerRoot.setPdfPan(startPanX + translation.x / w, startPanY + translation.y / h)
+                                }
+                            }
+
+                            WheelHandler {
+                                enabled: readerRoot.useDirectPdf && !readerRoot.pdfPositionLocked
+                                acceptedModifiers: Qt.ControlModifier
+                                onWheel: function(event) {
+                                    readerRoot.setZoom(readerRoot.zoomFactor + (event.angleDelta.y > 0 ? 0.1 : -0.1))
+                                }
                             }
 
                             Text {
@@ -890,7 +1196,7 @@ Item {
                 // Zoom Button (Bottom Bar)
                 Rectangle {
                     id: zoomBtn
-                    readonly property bool zoomActive: zoomPopup.visible || Math.abs(readerRoot.zoomFactor - 1.0) > 0.01
+                    readonly property bool zoomActive: zoomPopup.visible || Math.abs(readerRoot.effectivePdfZoom - 1.0) > 0.01
                     implicitWidth: zoomRow.implicitWidth + 18
                     implicitHeight: 40
                     radius: 20
@@ -908,7 +1214,7 @@ Item {
                         }
                         Text {
                             visible: readerRoot.width >= 360
-                            text: Math.round(readerRoot.zoomFactor * 100) + "%"
+                            text: Math.round(readerRoot.effectivePdfZoom * 100) + "%"
                             color: zoomBtn.zoomActive ? readerRoot.theme.onSecondaryContainer : readerRoot.theme.onSurface
                             font.pixelSize: 12
                             font.weight: zoomBtn.zoomActive ? Font.DemiBold : Font.Medium
@@ -922,6 +1228,45 @@ Item {
                             brightnessPopup.close()
                             zoomPopup.visible ? zoomPopup.close() : zoomPopup.open()
                         }
+                    }
+                }
+
+                // Lock Position Button (Direct PDF mode — saves zoom & position for ALL pages)
+                Rectangle {
+                    id: pdfLockBtn
+                    visible: readerRoot.useDirectPdf
+                    implicitWidth: pdfLockRow.implicitWidth + 18
+                    implicitHeight: 40
+                    radius: 20
+                    color: readerRoot.pdfPositionLocked ? readerRoot.theme.primaryContainer : readerRoot.theme.surfaceLow
+                    border.width: readerRoot.pdfPositionLocked ? 1 : 0
+                    border.color: readerRoot.theme.primary
+
+                    Row {
+                        id: pdfLockRow
+                        anchors.centerIn: parent
+                        spacing: 5
+                        M3Icon {
+                            name: readerRoot.pdfPositionLocked ? "lock" : "unlock"
+                            iconColor: readerRoot.pdfPositionLocked ? readerRoot.theme.onPrimaryContainer : readerRoot.theme.onSurface
+                            width: 16
+                            height: 16
+                            anchors.verticalCenter: parent.verticalCenter
+                        }
+                        Text {
+                            visible: readerRoot.width >= 440
+                            text: readerRoot.pdfPositionLocked ? qsTr("Locked") : qsTr("Lock")
+                            color: readerRoot.pdfPositionLocked ? readerRoot.theme.onPrimaryContainer : readerRoot.theme.onSurface
+                            font.pixelSize: 12
+                            font.weight: readerRoot.pdfPositionLocked ? Font.DemiBold : Font.Medium
+                            anchors.verticalCenter: parent.verticalCenter
+                        }
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: readerRoot.togglePdfPositionLock()
                     }
                 }
 

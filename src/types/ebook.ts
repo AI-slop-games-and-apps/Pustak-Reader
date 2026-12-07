@@ -102,7 +102,10 @@ export interface ReaderSettings {
   mobileBooksPerRow: MobileBooksPerRow;
   swipePageTurnEnabled: boolean;
   directPdfRendering: boolean;
-  readerZoom: number; // 0.75 - 2.5
+  readerZoom: number; // 0.75 - 3.0
+  pdfPositionLocked: boolean;
+  pdfPanX: number; // Normalized pan offset relative to viewport width
+  pdfPanY: number; // Normalized pan offset relative to viewport height
 }
 
 export interface StoragePolicyResult {

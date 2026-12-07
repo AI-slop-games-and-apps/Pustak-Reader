@@ -188,6 +188,22 @@ Canvas {
             ctx.moveTo(6, 12)
             ctx.lineTo(18, 12)
             ctx.stroke()
+        } else if (name === "lock") {
+            ctx.strokeRect(5.5, 11, 13, 9.5)
+            ctx.beginPath()
+            ctx.arc(12, 11, 3.8, Math.PI, 0, false)
+            ctx.stroke()
+            ctx.beginPath()
+            ctx.arc(12, 15.6, 1.1, 0, Math.PI * 2)
+            ctx.fill()
+        } else if (name === "unlock") {
+            ctx.strokeRect(5.5, 11, 13, 9.5)
+            ctx.beginPath()
+            ctx.arc(12, 11, 3.8, Math.PI, -0.35 * Math.PI, false)
+            ctx.stroke()
+            ctx.beginPath()
+            ctx.arc(12, 15.6, 1.1, 0, Math.PI * 2)
+            ctx.fill()
         }
         ctx.restore()
     }
