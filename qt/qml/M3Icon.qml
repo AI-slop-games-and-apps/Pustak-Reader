@@ -188,22 +188,42 @@ Canvas {
             ctx.moveTo(6, 12)
             ctx.lineTo(18, 12)
             ctx.stroke()
-        } else if (name === "lock") {
-            ctx.strokeRect(5.5, 11, 13, 9.5)
+        } else if (name === "lock" || name === "unlock") {
+            // Standard Android Material padlock body (rounded rectangle: x=5, y=10.5, w=14, h=10.5, r=2.2)
+            var bx = 5.0, by = 10.5, bw = 14.0, bh = 10.5, br = 2.2
             ctx.beginPath()
-            ctx.arc(12, 11, 3.8, Math.PI, 0, false)
+            ctx.moveTo(bx + br, by)
+            ctx.lineTo(bx + bw - br, by)
+            ctx.quadraticCurveTo(bx + bw, by, bx + bw, by + br)
+            ctx.lineTo(bx + bw, by + bh - br)
+            ctx.quadraticCurveTo(bx + bw, by + bh, bx + bw - br, by + bh)
+            ctx.lineTo(bx + br, by + bh)
+            ctx.quadraticCurveTo(bx, by + bh, bx, by + bh - br)
+            ctx.lineTo(bx, by + br)
+            ctx.quadraticCurveTo(bx, by, bx + br, by)
+            ctx.closePath()
             ctx.stroke()
+
+            // Classic tall U-shaped padlock shackle (closed for lock, lifted open on right for unlock)
             ctx.beginPath()
-            ctx.arc(12, 15.6, 1.1, 0, Math.PI * 2)
-            ctx.fill()
-        } else if (name === "unlock") {
-            ctx.strokeRect(5.5, 11, 13, 9.5)
-            ctx.beginPath()
-            ctx.arc(12, 11, 3.8, Math.PI, -0.35 * Math.PI, false)
+            ctx.moveTo(8.5, 10.5)
+            ctx.lineTo(8.5, 7.0)
+            if (name === "lock") {
+                ctx.arc(12.0, 7.0, 3.5, Math.PI, Math.PI * 2.0, false)
+                ctx.lineTo(15.5, 10.5)
+            } else {
+                ctx.arc(12.0, 7.0, 3.5, Math.PI, Math.PI * 1.82, false)
+            }
             ctx.stroke()
+
+            // Centered Android padlock keyhole (dot + short slot)
             ctx.beginPath()
-            ctx.arc(12, 15.6, 1.1, 0, Math.PI * 2)
+            ctx.arc(12.0, 15.0, 1.35, 0, Math.PI * 2.0)
             ctx.fill()
+            ctx.beginPath()
+            ctx.moveTo(12.0, 15.8)
+            ctx.lineTo(12.0, 17.7)
+            ctx.stroke()
         }
         ctx.restore()
     }
