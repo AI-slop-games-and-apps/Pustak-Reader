@@ -33,6 +33,7 @@ class BookManager : public QAbstractListModel {
     Q_PROPERTY(QString storagePolicyDescription READ storagePolicyDescription CONSTANT)
     Q_PROPERTY(int count READ count NOTIFY countChanged)
     Q_PROPERTY(int totalCount READ totalCount NOTIFY countChanged)
+    Q_PROPERTY(bool directPdfSupported READ directPdfSupported CONSTANT)
 
 public:
     enum Roles {
@@ -57,6 +58,7 @@ public:
     QString storagePolicyDescription() const;
     int count() const { return m_visibleIndices.size(); }
     int totalCount() const { return m_books.size(); }
+    bool directPdfSupported() const;
 
     Q_INVOKABLE void setFilter(const QString &query, const QString &format);
     Q_INVOKABLE bool importBook(const QUrl &sourceUrl);
@@ -67,6 +69,7 @@ public:
     Q_INVOKABLE void updateProgress(const QString &bookId, int page);
     Q_INVOKABLE QVariantMap getBookById(const QString &bookId) const;
     Q_INVOKABLE QStringList loadBookPages(const QString &bookId);
+    Q_INVOKABLE int pdfPageCount(const QString &bookId);
 
     Q_INVOKABLE void addHighlight(const QString &bookId, int pageNumber, const QString &excerpt, const QString &color);
     Q_INVOKABLE void removeHighlight(const QString &highlightId);

@@ -101,6 +101,8 @@ export interface ReaderSettings {
   warmNightFilter: boolean;
   mobileBooksPerRow: MobileBooksPerRow;
   swipePageTurnEnabled: boolean;
+  directPdfRendering: boolean;
+  readerZoom: number; // 0.75 - 2.5
 }
 
 export interface StoragePolicyResult {

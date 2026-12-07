@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  DEFAULT_READER_SETTINGS,
   buildNoteFilePath,
   calculateProgressPercent,
   computeVisiblePageIndices,
@@ -207,3 +208,9 @@ test('systemPalette parses CSS rgb/hex colors and derives light & dark Material 
   assert.match(darkTokens['--m3-primary'], /^#[0-9a-f]{6}$/);
   assert.notEqual(lightTokens['--m3-surface'], darkTokens['--m3-surface']);
 });
+
+test('DEFAULT_READER_SETTINGS enables direct PDF rendering by default and starts zoom at 100%', () => {
+  assert.equal(DEFAULT_READER_SETTINGS.directPdfRendering, true);
+  assert.equal(DEFAULT_READER_SETTINGS.readerZoom, 1);
+});
+

@@ -1,5 +1,6 @@
 #include "BookManager.h"
 #include "EbookParser.h"
+#include "PdfRenderProvider.h"
 
 #include <QDateTime>
 #include <QDir>
@@ -76,6 +77,10 @@ QString BookManager::storagePolicyDescription() const {
 #else
     return QStringLiteral("Linux copies books into ~/Documents/PustakReader/Books.");
 #endif
+}
+
+bool BookManager::directPdfSupported() const {
+    return PdfRenderProvider::isSupported();
 }
 
 QString BookManager::resolveDestinationDirectory() const {
@@ -426,6 +431,13 @@ bool BookManager::importBook(const QUrl &sourceUrl) {
         m_pageCache.insert(item.id, pages);
     }
 
+    if (normalizedFormat == QStringLiteral("pdf") && PdfRenderProvider::isSupported()) {
+        const int directPages = PdfRenderProvider::pageCount(finalPath);
+        if (directPages > 0) {
+            item.totalPages = directPages;
+        }
+    }
+
     m_books.prepend(item);
     rebuildVisibleIndices();
     saveIndexMetadata();
@@ -527,6 +539,30 @@ QStringList BookManager::loadBookPages(const QString &bookId) {
         }
     }
     return {QStringLiteral("Select a book from your library to begin reading.")};
+}
+
+int BookManager::pdfPageCount(const QString &bookId) {
+    if (!PdfRenderProvider::isSupported()) return 0;
+    for (int i = 0; i < m_books.size(); ++i) {
+        if (m_books[i].id == bookId) {
+            const int cnt = PdfRenderProvider::pageCount(m_books[i].storedPath);
+            if (cnt > 0 && m_books[i].totalPages != cnt) {
+                m_books[i].totalPages = cnt;
+                m_books[i].currentPage = qBound(0, m_books[i].currentPage, cnt - 1);
+                const int visibleRow = m_visibleIndices.indexOf(i);
+                if (visibleRow >= 0) {
+                    emit dataChanged(
+                        index(visibleRow),
+                        index(visibleRow),
+                        {CurrentPageRole, TotalPagesRole, ProgressPercentRole}
+                    );
+                }
+                saveIndexMetadata();
+            }
+            return cnt;
+        }
+    }
+    return 0;
 }
 
 void BookManager::addHighlight(

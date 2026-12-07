@@ -27,6 +27,8 @@ export const DEFAULT_READER_SETTINGS: ReaderSettings = {
   warmNightFilter: false,
   mobileBooksPerRow: 1,
   swipePageTurnEnabled: true,
+  directPdfRendering: true,
+  readerZoom: 1,
 };
 
 /**

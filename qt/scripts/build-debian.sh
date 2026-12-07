@@ -32,7 +32,7 @@ Priority: optional
 Architecture: ${ARCH}
 Maintainer: Pustak Reader Maintainers <maintainers@pustakreader.app>
 Installed-Size: ${INSTALLED_SIZE}
-Depends: zlib1g, libqt6core6t64 | libqt6core6, libqt6gui6t64 | libqt6gui6, libqt6qml6, libqt6quick6, libqt6quickcontrols2-6, qml6-module-qtquick, qml6-module-qtquick-controls, qml6-module-qtquick-layouts, qml6-module-qtquick-templates, qml6-module-qtquick-window, qml6-module-qtcore, qml6-module-qtquick-dialogs
+Depends: zlib1g, libpoppler-qt6-3t64 | libpoppler-qt6-3, libqt6core6t64 | libqt6core6, libqt6gui6t64 | libqt6gui6, libqt6qml6, libqt6quick6, libqt6quickcontrols2-6, qml6-module-qtquick, qml6-module-qtquick-controls, qml6-module-qtquick-layouts, qml6-module-qtquick-templates, qml6-module-qtquick-window, qml6-module-qtcore, qml6-module-qtquick-dialogs
 Description: Material Design 3 ebook reader for EPUB, MOBI, and PDF
  Pustak Reader is a cross-platform Qt 6 / QML Material 3 ebook reader
  supporting EPUB, MOBI, and PDF with adaptive 1-page and 2-page layouts,

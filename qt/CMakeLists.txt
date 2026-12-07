@@ -16,6 +16,8 @@ qt_add_executable(pustak-reader
     src/main.cpp
     src/EbookParser.h
     src/EbookParser.cpp
+    src/PdfRenderProvider.h
+    src/PdfRenderProvider.cpp
     src/BookManager.h
     src/BookManager.cpp
     src/NotesManager.h
@@ -51,6 +53,19 @@ else()
     target_link_libraries(pustak-reader PRIVATE z)
 endif()
 
+if(UNIX AND NOT APPLE AND NOT ANDROID AND NOT EMSCRIPTEN)
+    find_package(PkgConfig QUIET)
+    if(PkgConfig_FOUND)
+        pkg_check_modules(POPPLER_QT6 QUIET poppler-qt6)
+        if(POPPLER_QT6_FOUND)
+            target_compile_definitions(pustak-reader PRIVATE PUSTAK_HAS_POPPLER_QT6=1)
+            target_include_directories(pustak-reader PRIVATE ${POPPLER_QT6_INCLUDE_DIRS})
+            target_link_libraries(pustak-reader PRIVATE ${POPPLER_QT6_LIBRARIES})
+            target_compile_options(pustak-reader PRIVATE ${POPPLER_QT6_CFLAGS_OTHER})
+        endif()
+    endif()
+endif()
+
 set_target_properties(pustak-reader PROPERTIES
     MACOSX_BUNDLE TRUE
     WIN32_EXECUTABLE TRUE
@@ -58,6 +73,7 @@ set_target_properties(pustak-reader PROPERTIES
 
 if(ANDROID)
     set_target_properties(pustak-reader PROPERTIES
+        QT_ANDROID_PACKAGE_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/android"
         QT_ANDROID_PACKAGE_NAME "io.pustakreader.app"
         QT_ANDROID_APP_NAME "Pustak Reader"
         QT_ANDROID_VERSION_NAME "${PROJECT_VERSION}"

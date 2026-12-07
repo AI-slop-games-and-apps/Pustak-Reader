@@ -9,6 +9,7 @@ import {
   FileText,
   Highlighter,
   List,
+  Minus,
   Moon,
   Plus,
   Settings,
@@ -18,6 +19,7 @@ import {
   SunMedium,
   Trash2,
   X,
+  ZoomIn,
 } from 'lucide-react';
 import {
   downloadAllNotesAsSeparateFilesZip,
@@ -177,6 +179,7 @@ export function BookReaderView({
   const [showToc, setShowToc] = useState(false);
   const [showNotesDrawer, setShowNotesDrawer] = useState(false);
   const [showBrightnessPopover, setShowBrightnessPopover] = useState(false);
+  const [showZoomPopover, setShowZoomPopover] = useState(false);
   const [draftNoteText, setDraftNoteText] = useState('');
   const [draftQuote, setDraftQuote] = useState('');
   const [noteFormError, setNoteFormError] = useState<string | null>(null);
@@ -294,6 +297,7 @@ export function BookReaderView({
         setShowToc(false);
         setShowNotesDrawer(false);
         setShowBrightnessPopover(false);
+        setShowZoomPopover(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -343,9 +347,22 @@ export function BookReaderView({
     turnTick,
   ]);
 
+  const zoomFactor = Math.min(2.5, Math.max(0.75, settings.readerZoom ?? 1));
+  const zoomPercent = Math.round(zoomFactor * 100);
+  const currentFirstPage = pages[visibleIndices[0] ?? 0];
+  const isShowingDirectPdf = Boolean(
+    settings.directPdfRendering && currentFirstPage?.pdfImageDataUrl
+  );
+
+  const adjustZoom = (nextZoom: number) => {
+    const clamped = Math.round(Math.min(2.5, Math.max(0.75, nextZoom)) * 100) / 100;
+    onUpdateSettings({ readerZoom: clamped });
+  };
+
   const handleStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!settings.swipePageTurnEnabled) return;
-    if (showToc || showNotesDrawer || showBrightnessPopover) return;
+    if (isShowingDirectPdf && zoomFactor > 1.04) return;
+    if (showToc || showNotesDrawer || showBrightnessPopover || showZoomPopover) return;
     if (swipeState.phase === 'settling') return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
 
@@ -598,13 +615,30 @@ export function BookReaderView({
 
         {/* Page Body: Rendered PDF image OR Reflowable Book Prose */}
         <div className="flex-1">
-          {page.pdfImageDataUrl ? (
+          {settings.directPdfRendering && page.pdfImageDataUrl ? (
             <div className="space-y-4">
-              <img
-                src={page.pdfImageDataUrl}
-                alt={`PDF page ${pageIndex + 1} of ${book.title}`}
-                className="mx-auto max-h-[540px] w-auto rounded-lg border border-black/10 object-contain shadow-xs"
-              />
+              <div
+                className={
+                  zoomFactor > 1.01
+                    ? 'overflow-auto max-h-[68vh] rounded-lg border border-black/10 bg-white'
+                    : 'flex justify-center'
+                }
+              >
+                <img
+                  src={page.pdfImageDataUrl}
+                  alt={`PDF page ${pageIndex + 1} of ${book.title}`}
+                  style={
+                    zoomFactor > 1.01
+                      ? { width: `${zoomPercent}%`, maxWidth: 'none' }
+                      : { maxHeight: `${Math.round(540 * zoomFactor)}px` }
+                  }
+                  className={
+                    zoomFactor > 1.01
+                      ? 'block h-auto object-contain'
+                      : 'mx-auto w-auto rounded-lg border border-black/10 object-contain shadow-xs'
+                  }
+                />
+              </div>
               {highlightMode && page.paragraphs.length > 0 && (
                 <div className="rounded-xl border border-dashed border-[var(--m3-outline-variant)] p-3 text-xs space-y-1.5">
                   <p style={{ color: paper.muted }} className="font-semibold">
@@ -659,7 +693,7 @@ export function BookReaderView({
                       <p
                         onClick={() => handleParagraphInteract(pageIndex, pIdx, para)}
                         style={{
-                          fontSize: `${settings.fontSize}px`,
+                          fontSize: `${Math.max(11, Math.round(settings.fontSize * zoomFactor))}px`,
                           lineHeight: settings.lineHeight,
                           textAlign: settings.textAlign,
                         }}
@@ -1046,13 +1080,14 @@ export function BookReaderView({
       {/* Material 3 Bottom Reader Toolbar (Highlighting, Notes, Brightness, Pagination) */}
       <div className="fixed inset-x-0 bottom-0 z-30 border-t border-[var(--m3-outline-variant)]/60 bg-[var(--m3-surface-low)]/95 backdrop-blur-md">
         <div className="mx-auto flex h-14 sm:h-16 max-w-5xl flex-nowrap items-center justify-between gap-2 px-3 sm:px-6">
-          {/* Left Tools: Highlight, Notes, Brightness */}
+          {/* Left Tools: Highlight, Notes, Brightness, Zoom */}
           <div className="flex items-center gap-1.5 sm:gap-2">
             <button
               type="button"
               onClick={() => {
                 setHighlightMode((v) => !v);
                 setShowBrightnessPopover(false);
+                setShowZoomPopover(false);
               }}
               aria-pressed={highlightMode}
               aria-label="Highlight"
@@ -1071,6 +1106,7 @@ export function BookReaderView({
               onClick={() => {
                 setShowNotesDrawer((v) => !v);
                 setShowBrightnessPopover(false);
+                setShowZoomPopover(false);
               }}
               aria-expanded={showNotesDrawer}
               aria-label={notes.length > 0 ? `Notes (${notes.length})` : 'Notes'}
@@ -1094,7 +1130,10 @@ export function BookReaderView({
             <div className="relative">
               <button
                 type="button"
-                onClick={() => setShowBrightnessPopover((v) => !v)}
+                onClick={() => {
+                  setShowZoomPopover(false);
+                  setShowBrightnessPopover((v) => !v);
+                }}
                 aria-expanded={showBrightnessPopover}
                 aria-label="Adjust reading brightness"
                 className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 sm:gap-2 rounded-full px-3 sm:px-4 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap ${
@@ -1104,7 +1143,7 @@ export function BookReaderView({
                 }`}
               >
                 <SunMedium className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span className="tabular-nums">{settings.brightness}%</span>
+                <span className="hidden md:inline tabular-nums">{settings.brightness}%</span>
               </button>
 
               {showBrightnessPopover && (
@@ -1140,6 +1179,79 @@ export function BookReaderView({
                       className="h-4 w-4 accent-[var(--m3-primary)]"
                     />
                   </label>
+                </div>
+              )}
+            </div>
+
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowBrightnessPopover(false);
+                  setShowZoomPopover((v) => !v);
+                }}
+                aria-expanded={showZoomPopover}
+                aria-label={`Adjust page zoom (${zoomPercent}%)`}
+                className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 sm:gap-2 rounded-full px-3 sm:px-4 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap ${
+                  showZoomPopover || Math.abs(zoomFactor - 1) > 0.01
+                    ? 'bg-[var(--m3-secondary-container)] text-[var(--m3-on-secondary-container)] font-semibold'
+                    : 'bg-[var(--m3-surface-container)] text-[var(--m3-on-surface)] hover:bg-[var(--m3-surface-high)]'
+                }`}
+              >
+                <ZoomIn className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span className="tabular-nums">{zoomPercent}%</span>
+              </button>
+
+              {showZoomPopover && (
+                <div
+                  role="region"
+                  aria-label="Zoom controls"
+                  className="absolute bottom-14 left-1/2 z-40 w-64 -translate-x-1/2 sm:left-0 sm:translate-x-0 rounded-3xl border border-[var(--m3-outline-variant)] bg-[var(--m3-surface)] p-4 shadow-xl space-y-3"
+                >
+                  <div className="flex items-center justify-between text-xs font-semibold">
+                    <label htmlFor="reader-zoom-slider">Page Zoom</label>
+                    <div className="flex items-center gap-2">
+                      <span className="tabular-nums">{zoomPercent}%</span>
+                      <button
+                        type="button"
+                        onClick={() => adjustZoom(1)}
+                        disabled={Math.abs(zoomFactor - 1) <= 0.01}
+                        className="rounded-full bg-[var(--m3-surface-container)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--m3-on-surface)] hover:bg-[var(--m3-surface-high)] disabled:opacity-40"
+                      >
+                        Reset
+                      </button>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => adjustZoom(zoomFactor - 0.1)}
+                      disabled={zoomFactor <= 0.75}
+                      aria-label="Zoom out"
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--m3-surface-container)] text-[var(--m3-on-surface)] hover:bg-[var(--m3-surface-high)] disabled:opacity-40"
+                    >
+                      <Minus className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                    <input
+                      id="reader-zoom-slider"
+                      type="range"
+                      min={75}
+                      max={250}
+                      step={5}
+                      value={zoomPercent}
+                      onChange={(e) => adjustZoom(Number(e.target.value) / 100)}
+                      className="m3-slider w-full"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => adjustZoom(zoomFactor + 0.1)}
+                      disabled={zoomFactor >= 2.5}
+                      aria-label="Zoom in"
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--m3-surface-container)] text-[var(--m3-on-surface)] hover:bg-[var(--m3-surface-high)] disabled:opacity-40"
+                    >
+                      <Plus className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  </div>
                 </div>
               )}
             </div>

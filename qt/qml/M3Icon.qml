@@ -164,6 +164,30 @@ Canvas {
             ctx.lineTo(5, 20)
             ctx.closePath()
             ctx.stroke()
+        } else if (name === "zoom") {
+            ctx.beginPath()
+            ctx.arc(10.5, 10.5, 6.2, 0, Math.PI * 2)
+            ctx.stroke()
+            ctx.beginPath()
+            ctx.moveTo(15.2, 15.2)
+            ctx.lineTo(20, 20)
+            ctx.moveTo(10.5, 7.6)
+            ctx.lineTo(10.5, 13.4)
+            ctx.moveTo(7.6, 10.5)
+            ctx.lineTo(13.4, 10.5)
+            ctx.stroke()
+        } else if (name === "plus") {
+            ctx.beginPath()
+            ctx.moveTo(12, 6)
+            ctx.lineTo(12, 18)
+            ctx.moveTo(6, 12)
+            ctx.lineTo(18, 12)
+            ctx.stroke()
+        } else if (name === "minus") {
+            ctx.beginPath()
+            ctx.moveTo(6, 12)
+            ctx.lineTo(18, 12)
+            ctx.stroke()
         }
         ctx.restore()
     }

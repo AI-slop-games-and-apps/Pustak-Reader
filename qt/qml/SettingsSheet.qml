@@ -675,8 +675,16 @@ Popup {
                                 label: qsTr("Auto 2-page view by window shape")
                                 description: qsTr("Uses 2-page spread on wide landscape windows and 1-page view on portrait screens.")
                                 checked: settingsSheet.settings.autoTwoPageByShape
-                                showDivider: false
                                 onToggled: function(v) { settingsSheet.settings.autoTwoPageByShape = v }
+                            }
+
+                            M3SwitchRow {
+                                theme: settingsSheet.theme
+                                label: qsTr("Direct PDF rendering")
+                                description: qsTr("Renders PDF pages directly with original layout, fonts, and images. Turn off to read PDFs as reflowable text.")
+                                checked: settingsSheet.settings.directPdfRendering
+                                showDivider: false
+                                onToggled: function(v) { settingsSheet.settings.directPdfRendering = v }
                             }
                         }
                     }

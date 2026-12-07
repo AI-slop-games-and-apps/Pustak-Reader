@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstring>
 #include <fstream>
 #include <map>
@@ -1065,13 +1066,188 @@ std::string decodePdfHexWithCMap(const std::string &hex, const CMapTable &cmap, 
     return hexToUtf16OrUtf8(clean);
 }
 
+bool endsWithSentencePunctuation(const std::string &s) {
+    size_t end = s.size();
+    while (end > 0 && std::isspace(static_cast<unsigned char>(s[end - 1]))) --end;
+    // Strip trailing ASCII quotes / parens
+    while (end > 0 && (s[end - 1] == '"' || s[end - 1] == '\'' || s[end - 1] == ')' || s[end - 1] == ']')) --end;
+    // Strip trailing UTF-8 curly closing quotes (U+201D = E2 80 9D, U+2019 = E2 80 99)
+    if (end >= 3 && static_cast<uint8_t>(s[end - 3]) == 0xE2 && static_cast<uint8_t>(s[end - 2]) == 0x80 &&
+        (static_cast<uint8_t>(s[end - 1]) == 0x9D || static_cast<uint8_t>(s[end - 1]) == 0x99)) {
+        end -= 3;
+    }
+    if (end == 0) return false;
+    char ch = s[end - 1];
+    return ch == '.' || ch == '!' || ch == '?' || ch == ':';
+}
+
+std::string normalizePdfParagraphs(const std::string &raw) {
+    std::string safe = sanitizeUtf8(raw);
+    std::string out;
+    out.reserve(safe.size());
+
+    size_t pos = 0;
+    while (pos < safe.size()) {
+        size_t paraEnd = safe.find("\n\n", pos);
+        std::string chunk = (paraEnd == std::string::npos)
+            ? safe.substr(pos)
+            : safe.substr(pos, paraEnd - pos);
+
+        // Collapse all internal whitespace (spaces, tabs, stray single newlines) into a single space
+        std::string collapsed;
+        collapsed.reserve(chunk.size());
+        bool prevSpace = false;
+        for (char c : chunk) {
+            if (c == ' ' || c == '\t' || c == '\n' || c == '\r') {
+                if (!prevSpace && !collapsed.empty()) {
+                    collapsed.push_back(' ');
+                    prevSpace = true;
+                }
+            } else {
+                collapsed.push_back(c);
+                prevSpace = false;
+            }
+        }
+        collapsed = trimWhitespace(collapsed);
+        if (!collapsed.empty()) {
+            if (!out.empty()) out += "\n\n";
+            out += collapsed;
+        }
+
+        if (paraEnd == std::string::npos) break;
+        pos = paraEnd + 2;
+    }
+    return out;
+}
+
 std::string extractTextFromPdfContentStream(const std::string &content, const CMapTable &cmap, bool twoByteHint) {
     std::string out;
     size_t pos = 0;
     const size_t n = content.size();
 
+    double curX = 0.0;
+    double curY = 0.0;
+    double lineStartX = 0.0;
+    double lineStartY = 0.0;
+    double prevChunkEndX = 0.0;
+    double leftMarginX = 1e9;
+    double fontSize = 12.0;
+    double matrixScaleY = 1.0;
+    double leading = 0.0;
+    double typicalLineStep = 0.0;
+    size_t currentLineLen = 0;
+    size_t maxLineLen = 0;
+    bool hasCursor = false;
+
+    auto effFontSize = [&]() -> double {
+        double fs = fontSize * (matrixScaleY > 0.05 ? matrixScaleY : 1.0);
+        return std::max(5.0, std::min(72.0, fs));
+    };
+
+    auto estimateGlyphWidth = [&](unsigned char ch) -> double {
+        if (ch == ' ') return 0.28;
+        if (ch == 'm' || ch == 'w' || ch == 'M' || ch == 'W') return 0.82;
+        if (ch == 'i' || ch == 'l' || ch == 'I' || ch == 'j' || ch == 't' || ch == 'f' || ch == 'r' ||
+            ch == '.' || ch == ',' || ch == ':' || ch == ';' || ch == '\'' || ch == '!' || ch == '|') {
+            return 0.30;
+        }
+        if (ch >= 'A' && ch <= 'Z') return 0.66;
+        if (ch >= 'a' && ch <= 'z') return 0.54;
+        if (ch >= '0' && ch <= '9') return 0.56;
+        return 0.52;
+    };
+
+    auto appendTextFragment = [&](const std::string &frag) {
+        if (frag.empty()) return;
+        out += frag;
+        size_t glyphApprox = 0;
+        double widthUnits = 0.0;
+        for (unsigned char ch : frag) {
+            if ((ch & 0xC0) != 0x80) {  // count UTF-8 codepoints
+                ++glyphApprox;
+                widthUnits += (ch < 0x80) ? estimateGlyphWidth(ch) : 0.60;
+            }
+        }
+        currentLineLen += glyphApprox;
+        if (currentLineLen > maxLineLen) maxLineLen = currentLineLen;
+        prevChunkEndX += widthUnits * effFontSize();
+    };
+
+    auto handleMoveTo = [&](double newX, double newY, bool /*isAbsoluteTm*/) {
+        const double fs = effFontSize();
+        if (!hasCursor) {
+            curX = lineStartX = prevChunkEndX = newX;
+            curY = lineStartY = newY;
+            if (newX < leftMarginX) leftMarginX = newX;
+            hasCursor = true;
+            return;
+        }
+
+        const double dy = std::abs(newY - curY);
+        const double sameLineTolerance = std::max(2.0, fs * 0.38);
+
+        if (dy <= sameLineTolerance) {
+            // SAME LINE: never emit a newline (fixes P / ENGUIN and Jam / es word breaks!).
+            // Only insert a space if horizontal jump exceeds kerning tolerance.
+            const double gap = newX - prevChunkEndX;
+            if (!out.empty() && out.back() != ' ' && out.back() != '\n') {
+                if (gap > fs * 0.25) {
+                    out.push_back(' ');
+                    ++currentLineLen;
+                }
+            }
+            curX = newX;
+            curY = newY;
+            prevChunkEndX = newX;
+            return;
+        }
+
+        // MOVED TO A NEW LINE: update typical line spacing estimate
+        if (dy >= fs * 0.7 && dy <= fs * 2.3) {
+            typicalLineStep = (typicalLineStep <= 0.0)
+                ? dy
+                : (typicalLineStep * 0.7 + dy * 0.3);
+        }
+        if (newX < leftMarginX) {
+            leftMarginX = newX;
+        }
+
+        const double paraGapThreshold = (typicalLineStep > 0.0)
+            ? std::max(typicalLineStep * 1.38, fs * 1.55)
+            : (fs * 1.65);
+
+        const bool extraVerticalGap = dy > paraGapThreshold;
+        const bool firstLineIndent = (leftMarginX < 1e8) && (newX > leftMarginX + fs * 0.75) && (currentLineLen > 0);
+        const bool shortCompletedLine = (maxLineLen >= 28) &&
+                                        (currentLineLen > 0) &&
+                                        (currentLineLen < static_cast<size_t>(maxLineLen * 0.72)) &&
+                                        endsWithSentencePunctuation(out);
+
+        if (!out.empty()) {
+            if (extraVerticalGap || firstLineIndent || shortCompletedLine) {
+                // Real paragraph boundary
+                while (!out.empty() && out.back() == ' ') out.pop_back();
+                if (out.size() < 2 || out.compare(out.size() - 2, 2, "\n\n") != 0) {
+                    if (out.back() == '\n') out.push_back('\n');
+                    else out += "\n\n";
+                }
+            } else {
+                // Soft line wrap within the same paragraph: join seamlessly so viewer wraps cleanly!
+                if (out.size() >= 2 && out.back() == '-' &&
+                    std::isalpha(static_cast<unsigned char>(out[out.size() - 2]))) {
+                    out.pop_back();  // de-hyphenate soft line-break hyphen
+                } else if (out.back() != ' ' && out.back() != '\n') {
+                    out.push_back(' ');
+                }
+            }
+        }
+
+        curX = lineStartX = prevChunkEndX = newX;
+        curY = lineStartY = newY;
+        currentLineLen = 0;
+    };
+
     while (pos < n) {
-        // Find next BT token
         size_t bt = content.find("BT", pos);
         if (bt == std::string::npos) break;
         bool validBefore = (bt == 0 || std::isspace(static_cast<unsigned char>(content[bt - 1])) || content[bt - 1] == '\n');
@@ -1086,7 +1262,6 @@ std::string extractTextFromPdfContentStream(const std::string &content, const CM
         size_t cur = bt + 2;
         std::string lastString;
         std::vector<double> recentNums;
-        bool wroteInBlock = false;
 
         while (cur < et) {
             char c = content[cur];
@@ -1130,7 +1305,8 @@ std::string extractTextFromPdfContentStream(const std::string &content, const CM
                         while (cur < et && (std::isdigit(static_cast<unsigned char>(content[cur])) || content[cur] == '.')) ++cur;
                         try {
                             double kern = std::stod(content.substr(numStart, cur - numStart));
-                            if (kern < -140.0 && !joined.empty() && joined.back() != ' ') {
+                            // Only treat significant negative kerning as a word space (not small letter kerning)
+                            if (kern < -220.0 && !joined.empty() && joined.back() != ' ') {
                                 joined.push_back(' ');
                             }
                         } catch (...) {}
@@ -1159,48 +1335,61 @@ std::string extractTextFromPdfContentStream(const std::string &content, const CM
                 }
                 continue;
             }
-            // Operator token
+
             size_t opStart = cur;
             while (cur < et && !std::isspace(static_cast<unsigned char>(content[cur])) &&
                    content[cur] != '(' && content[cur] != '<' && content[cur] != '[' && content[cur] != '/') {
                 ++cur;
             }
             std::string op = content.substr(opStart, cur - opStart);
-            if (op == "Tj" || op == "TJ") {
-                if (!lastString.empty()) {
-                    out += lastString;
-                    wroteInBlock = true;
-                    lastString.clear();
+            if (op == "Tf") {
+                if (!recentNums.empty()) {
+                    double sz = std::abs(recentNums.back());
+                    if (sz > 0.1) fontSize = sz;
                 }
                 recentNums.clear();
-            } else if (op == "'" || op == "\"") {
-                if (!out.empty() && out.back() != '\n') out.push_back('\n');
-                if (!lastString.empty()) {
-                    out += lastString;
-                    wroteInBlock = true;
-                    lastString.clear();
-                }
-                recentNums.clear();
-            } else if (op == "T*") {
-                if (!out.empty() && out.back() != '\n') out.push_back('\n');
-                recentNums.clear();
-            } else if (op == "Td" || op == "TD") {
-                if (recentNums.size() >= 2) {
-                    double ty = recentNums[recentNums.size() - 1];
-                    double tx = recentNums[recentNums.size() - 2];
-                    if (std::abs(ty) > 4.0) {
-                        if (!out.empty() && out.back() != '\n') out.push_back('\n');
-                        if (std::abs(ty) > 22.0 && out.size() >= 2 && out[out.size() - 2] != '\n') {
-                            out.push_back('\n');
-                        }
-                    } else if (tx > 2.5 && !out.empty() && out.back() != ' ' && out.back() != '\n') {
-                        out.push_back(' ');
-                    }
+            } else if (op == "TL") {
+                if (!recentNums.empty()) {
+                    leading = std::abs(recentNums.back());
                 }
                 recentNums.clear();
             } else if (op == "Tm") {
-                if (!out.empty() && out.back() != '\n' && out.back() != ' ') {
-                    out.push_back('\n');
+                if (recentNums.size() >= 6) {
+                    const size_t k = recentNums.size();
+                    double b = recentNums[k - 5];
+                    double d = recentNums[k - 3];
+                    double e = recentNums[k - 2];
+                    double f = recentNums[k - 1];
+                    double sy = std::hypot(b, d);
+                    if (sy > 0.05) matrixScaleY = sy;
+                    handleMoveTo(e, f, true);
+                }
+                recentNums.clear();
+            } else if (op == "Td" || op == "TD") {
+                if (recentNums.size() >= 2) {
+                    double tx = recentNums[recentNums.size() - 2];
+                    double ty = recentNums[recentNums.size() - 1];
+                    if (op == "TD") leading = std::abs(ty);
+                    double scale = (matrixScaleY > 0.05) ? matrixScaleY : 1.0;
+                    handleMoveTo(lineStartX + tx * scale, lineStartY + ty * scale, false);
+                }
+                recentNums.clear();
+            } else if (op == "T*") {
+                double step = (leading > 0.0) ? leading : (effFontSize() * 1.25);
+                handleMoveTo(lineStartX, lineStartY - step, false);
+                recentNums.clear();
+            } else if (op == "'" || op == "\"") {
+                double step = (leading > 0.0) ? leading : (effFontSize() * 1.25);
+                handleMoveTo(lineStartX, lineStartY - step, false);
+                if (!lastString.empty()) {
+                    appendTextFragment(lastString);
+                    lastString.clear();
+                }
+                recentNums.clear();
+            } else if (op == "Tj" || op == "TJ") {
+                if (!lastString.empty()) {
+                    appendTextFragment(lastString);
+                    lastString.clear();
                 }
                 recentNums.clear();
             } else {
@@ -1208,13 +1397,10 @@ std::string extractTextFromPdfContentStream(const std::string &content, const CM
             }
         }
 
-        if (wroteInBlock && !out.empty() && out.back() != '\n') {
-            out.push_back('\n');
-        }
         pos = et + 2;
     }
 
-    return sanitizeUtf8(out);
+    return normalizePdfParagraphs(out);
 }
 
 std::string extractPdfInfoField(const std::string &rawPdf, const std::string &fieldKey) {

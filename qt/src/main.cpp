@@ -6,6 +6,7 @@
 
 #include "BookManager.h"
 #include "NotesManager.h"
+#include "PdfRenderProvider.h"
 
 int main(int argc, char *argv[]) {
     QGuiApplication app(argc, argv);
@@ -20,6 +21,7 @@ int main(int argc, char *argv[]) {
     NotesManager notesManager;
 
     QQmlApplicationEngine engine;
+    engine.addImageProvider(QStringLiteral("pdfpage"), new PdfRenderProvider());
     engine.rootContext()->setContextProperty(QStringLiteral("bookManager"), &bookManager);
     engine.rootContext()->setContextProperty(QStringLiteral("notesManager"), &notesManager);
 

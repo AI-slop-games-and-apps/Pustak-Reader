@@ -526,6 +526,16 @@ export function SettingsModal({
                   label="Auto 2-page view by window shape"
                   description="Uses 2-page book spread on wide landscape windows and 1-page view on portrait screens."
                 />
+
+                <M3Switch
+                  id="setting-direct-pdf"
+                  checked={settings.directPdfRendering}
+                  onChange={(directPdfRendering) =>
+                    onUpdateSettings({ directPdfRendering })
+                  }
+                  label="Direct PDF rendering"
+                  description="Render PDF pages directly with original typography and layout. Turn off to reflow extracted text by paragraph."
+                />
               </div>
 
               {settings.pageAnimationEnabled && (

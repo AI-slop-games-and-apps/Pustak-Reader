@@ -31,6 +31,8 @@ ApplicationWindow {
         property bool swipePageTurnEnabled: true
         property bool autoTwoPageByShape: true
         property bool forceTwoPage: false
+        property bool directPdfRendering: true
+        property real readerZoom: 1.0
         property string pageMargins: "standard"
         property real brightness: 1.0
         property int mobileBooksPerRow: 1
