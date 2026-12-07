@@ -1082,6 +1082,7 @@ Item {
                             id: leftPdfViewport
                             visible: readerRoot.useDirectPdf
                             anchors.fill: parent
+                            anchors.margins: 4
                             clip: true
 
                             Image {
@@ -1248,6 +1249,7 @@ Item {
                             id: rightPdfViewport
                             visible: readerRoot.useDirectPdf
                             anchors.fill: parent
+                            anchors.margins: 4
                             clip: true
 
                             Image {

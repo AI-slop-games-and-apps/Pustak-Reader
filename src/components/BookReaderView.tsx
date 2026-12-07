@@ -694,8 +694,9 @@ export function BookReaderView({
           backgroundColor: paper.bg,
           color: paper.fg,
           borderColor: paper.border,
+          contain: 'paint',
         }}
-        className={`relative flex h-full min-h-[540px] sm:min-h-[620px] flex-1 flex-col justify-between ${marginClass} ${
+        className={`relative isolate flex h-[min(calc(100dvh-176px),700px)] min-h-[420px] min-w-0 flex-1 flex-col justify-between overflow-hidden ${marginClass} ${
           side === 'left'
             ? 'rounded-l-[22px] border-y border-l'
             : side === 'right'
@@ -710,7 +711,7 @@ export function BookReaderView({
             style={{
               background: `linear-gradient(to left, ${paper.gutter}, transparent)`,
             }}
-            className="pointer-events-none absolute inset-y-0 right-0 w-8"
+            className="pointer-events-none absolute inset-y-0 right-0 z-10 w-8"
           />
         )}
         {side === 'right' && (
@@ -719,14 +720,14 @@ export function BookReaderView({
             style={{
               background: `linear-gradient(to right, ${paper.gutter}, transparent)`,
             }}
-            className="pointer-events-none absolute inset-y-0 left-0 w-8"
+            className="pointer-events-none absolute inset-y-0 left-0 z-10 w-8"
           />
         )}
 
         {/* Running Header */}
         <div
           style={{ color: paper.muted }}
-          className="mb-5 flex items-center justify-between text-[11px] tracking-wider uppercase"
+          className="mb-4 flex shrink-0 items-center justify-between text-[11px] tracking-wider uppercase"
         >
           <span className="truncate max-w-[75%]">
             {side === 'left' ? book.title : page.chapterTitle}
@@ -746,10 +747,17 @@ export function BookReaderView({
           )}
         </div>
 
-        {/* Page Body: Rendered PDF image OR Reflowable Book Prose */}
-        <div className="flex-1">
+        {/* Page Body: Rendered PDF image OR Reflowable Book Prose (strictly clipped inside page border) */}
+        <div
+          data-testid="page-body-viewport"
+          className={`min-h-0 min-w-0 flex-1 ${
+            settings.directPdfRendering && page.pdfImageDataUrl
+              ? 'flex flex-col overflow-hidden'
+              : 'overflow-y-auto overflow-x-hidden pr-1'
+          }`}
+        >
           {settings.directPdfRendering && page.pdfImageDataUrl ? (
-            <div className="space-y-4">
+            <div className="flex h-full min-h-0 flex-1 flex-col gap-3 overflow-hidden">
               <DirectPdfViewport
                 src={page.pdfImageDataUrl}
                 alt={`PDF page ${pageIndex + 1} of ${book.title}`}
@@ -863,7 +871,7 @@ export function BookReaderView({
         {/* Page Footer */}
         <footer
           style={{ color: paper.muted }}
-          className="mt-6 flex items-center justify-between pt-3 text-xs tabular-nums"
+          className="mt-4 flex shrink-0 items-center justify-between pt-3 text-xs tabular-nums"
         >
           <span>{book.format.toUpperCase()}</span>
           <span>{pageIndex + 1}</span>
@@ -879,7 +887,7 @@ export function BookReaderView({
         borderColor: paper.border,
         color: paper.muted,
       }}
-      className="flex h-full min-h-[540px] sm:min-h-[620px] flex-col items-center justify-center rounded-r-[22px] border-y border-r p-10 text-center"
+      className="flex h-[min(calc(100dvh-176px),700px)] min-h-[420px] flex-col items-center justify-center overflow-hidden rounded-r-[22px] border-y border-r p-10 text-center"
     >
       <BookOpen className="h-7 w-7 opacity-40" aria-hidden="true" />
       <p className="mt-3 text-sm font-medium">End of book</p>

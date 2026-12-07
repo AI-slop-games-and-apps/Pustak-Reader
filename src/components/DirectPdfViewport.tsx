@@ -227,8 +227,9 @@ export function DirectPdfViewport({
       onWheel={handleWheel}
       style={{
         touchAction: locked ? 'pan-y' : 'none',
+        contain: 'paint',
       }}
-      className={`relative flex h-[540px] sm:h-[620px] w-full items-center justify-center overflow-hidden rounded-xl border border-black/10 bg-white select-none ${
+      className={`relative isolate flex h-full min-h-0 w-full flex-1 items-center justify-center overflow-hidden rounded-xl border border-black/10 bg-white select-none ${
         locked ? 'cursor-default' : isDragging ? 'cursor-grabbing' : 'cursor-grab'
       }`}
     >
@@ -241,6 +242,10 @@ export function DirectPdfViewport({
           transformOrigin: 'center center',
         }}
         className="max-h-full max-w-full object-contain pointer-events-none will-change-transform"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 rounded-xl ring-1 ring-inset ring-black/10"
       />
     </div>
   );
