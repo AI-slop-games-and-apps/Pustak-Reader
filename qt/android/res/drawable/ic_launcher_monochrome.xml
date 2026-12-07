@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Left page silhouette (Android 13+ Material You themed icon) -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M31,37 C31,34.2 33.2,32 36,32 L46.5,32 C50.1,32 53,34.9 53,38.5 L53,75.5 C50.3,73.8 47.2,73 43.8,73 L36,73 C33.2,73 31,70.8 31,68 Z" />
+    <!-- Right page silhouette -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M77,37 C77,34.2 74.8,32 72,32 L61.5,32 C57.9,32 55,34.9 55,38.5 L55,75.5 C57.7,73.8 60.8,73 64.2,73 L72,73 C74.8,73 77,70.8 77,68 Z" />
+</vector>

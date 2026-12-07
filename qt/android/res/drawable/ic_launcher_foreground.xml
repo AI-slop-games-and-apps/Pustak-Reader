@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Left open book page -->
+    <path
+        android:fillColor="#FCFAF6"
+        android:pathData="M31,37 C31,34.2 33.2,32 36,32 L47,32 C50.9,32 54,35.1 54,39 L54,76 C51.2,74.1 47.9,73 44.3,73 L36,73 C33.2,73 31,70.8 31,68 Z" />
+    <!-- Right open book page -->
+    <path
+        android:fillColor="#E8EFEA"
+        android:pathData="M77,37 C77,34.2 74.8,32 72,32 L61,32 C57.1,32 54,35.1 54,39 L54,76 C56.8,74.1 60.1,73 63.7,73 L72,73 C74.8,73 77,70.8 77,68 Z" />
+    <!-- Subtle book spine crease -->
+    <path
+        android:fillColor="#592F5D46"
+        android:pathData="M53.2,36 L54.8,36 L54.8,76 L53.2,76 Z" />
+    <!-- Subtle text rule hints on left page -->
+    <path
+        android:fillColor="#402F5D46"
+        android:pathData="M36.5,43 L48.5,43 L48.5,45.2 L36.5,45.2 Z M36.5,50 L48.5,50 L48.5,52.2 L36.5,52.2 Z M36.5,57 L45.5,57 L45.5,59.2 L36.5,59.2 Z" />
+    <!-- Subtle text rule hints on right page -->
+    <path
+        android:fillColor="#402F5D46"
+        android:pathData="M59.5,43 L71.5,43 L71.5,45.2 L59.5,45.2 Z M59.5,50 L71.5,50 L71.5,52.2 L59.5,52.2 Z M59.5,57 L68.5,57 L68.5,59.2 L59.5,59.2 Z" />
+</vector>
