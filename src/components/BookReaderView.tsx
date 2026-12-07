@@ -34,6 +34,10 @@ import {
   resolvePageChangePdfViewport,
 } from '../lib/pdfViewport';
 import {
+  resolveDoubleSpreadCurl,
+  resolvePageTransition,
+} from '../lib/pageTransitions';
+import {
   computeVisiblePageIndices,
   detectSpreadMode,
   stepPageIndex,
@@ -52,6 +56,7 @@ import type {
   Highlight,
   HighlightColor,
   NoteFile,
+  PageAnimationStyle,
   PaperTheme,
   ReaderSettings,
   ReadingFont,
@@ -180,8 +185,15 @@ export function BookReaderView({
     width: typeof window !== 'undefined' ? window.innerWidth : 1440,
     height: typeof window !== 'undefined' ? window.innerHeight : 900,
   }));
-  const [turnDirection, setTurnDirection] = useState<'next' | 'prev' | null>(null);
-  const [turnTick, setTurnTick] = useState(0);
+  const [pageTransition, setPageTransition] = useState<{
+    fromIndices: number[];
+    direction: 'next' | 'prev';
+    style: PageAnimationStyle;
+    tick: number;
+    lockedHeight: number | null;
+  } | null>(null);
+  const transitionTickRef = useRef(0);
+  const transitionTimerRef = useRef<number | null>(null);
   const [highlightMode, setHighlightMode] = useState(false);
   const [highlightColor, setHighlightColor] = useState<HighlightColor>('amber');
   const [showToc, setShowToc] = useState(false);
@@ -236,13 +248,30 @@ export function BookReaderView({
     atBoundary: false,
   });
 
+  const clearPageTransition = useCallback(() => {
+    if (transitionTimerRef.current !== null) {
+      window.clearTimeout(transitionTimerRef.current);
+      transitionTimerRef.current = null;
+    }
+    setPageTransition(null);
+  }, []);
+
   useEffect(() => {
     return () => {
       if (settleTimerRef.current !== null) {
         window.clearTimeout(settleTimerRef.current);
       }
+      if (transitionTimerRef.current !== null) {
+        window.clearTimeout(transitionTimerRef.current);
+      }
     };
   }, []);
+
+  useEffect(() => {
+    if (!settings.pageAnimationEnabled) {
+      clearPageTransition();
+    }
+  }, [settings.pageAnimationEnabled, clearPageTransition]);
 
   // Track window dimensions for automatic 2-page vs 1-page spread
   useEffect(() => {
@@ -292,6 +321,46 @@ export function BookReaderView({
     setPdfPan({ x: resolved.panX, y: resolved.panY });
   }, [book.currentPage, settings.pdfPositionLocked, settings.pdfPanX, settings.pdfPanY, settings.readerZoom]);
 
+  const triggerPageChange = useCallback(
+    (targetPage: number, direction: 'next' | 'prev') => {
+      if (targetPage === book.currentPage) return;
+      if (settings.pageAnimationEnabled) {
+        const style = settings.pageAnimationStyle;
+        const desc = resolvePageTransition(style, direction, spreadMode);
+        transitionTickRef.current += 1;
+        const tick = transitionTickRef.current;
+        if (transitionTimerRef.current !== null) {
+          window.clearTimeout(transitionTimerRef.current);
+        }
+        const currentHeight =
+          stageContainerRef.current?.getBoundingClientRect().height ?? 0;
+        setPageTransition({
+          fromIndices: [...visibleIndices],
+          direction,
+          style,
+          tick,
+          lockedHeight: currentHeight > 0 ? Math.round(currentHeight) : null,
+        });
+        transitionTimerRef.current = window.setTimeout(() => {
+          transitionTimerRef.current = null;
+          setPageTransition((curr) => (curr && curr.tick === tick ? null : curr));
+        }, desc.durationMs + 40);
+      } else {
+        clearPageTransition();
+      }
+      onPageChange(targetPage);
+    },
+    [
+      book.currentPage,
+      clearPageTransition,
+      onPageChange,
+      settings.pageAnimationEnabled,
+      settings.pageAnimationStyle,
+      spreadMode,
+      visibleIndices,
+    ]
+  );
+
   const navigatePage = useCallback(
     (direction: 'next' | 'prev') => {
       const target = stepPageIndex(
@@ -301,12 +370,10 @@ export function BookReaderView({
         direction
       );
       if (target !== book.currentPage) {
-        setTurnDirection(direction);
-        setTurnTick((t) => t + 1);
-        onPageChange(target);
+        triggerPageChange(target, direction);
       }
     },
-    [book.currentPage, pages.length, spreadMode, onPageChange]
+    [book.currentPage, pages.length, spreadMode, triggerPageChange]
   );
 
   // Keyboard navigation (Left/Right arrows, PageUp/PageDown)
@@ -351,28 +418,6 @@ export function BookReaderView({
 
   const currentChapterTitle =
     pages[visibleIndices[0] ?? 0]?.chapterTitle ?? book.title;
-
-  const animationClass = useMemo(() => {
-    if (!settings.pageAnimationEnabled || !turnDirection || turnTick === 0) {
-      return '';
-    }
-    if (settings.pageAnimationStyle === 'curl') {
-      return turnDirection === 'next'
-        ? 'animate-page-curl-next'
-        : 'animate-page-curl-prev';
-    }
-    if (settings.pageAnimationStyle === 'slide') {
-      return turnDirection === 'next'
-        ? 'animate-page-slide-next'
-        : 'animate-page-slide-prev';
-    }
-    return 'animate-page-fade';
-  }, [
-    settings.pageAnimationEnabled,
-    settings.pageAnimationStyle,
-    turnDirection,
-    turnTick,
-  ]);
 
   const zoomFactor = clampPdfZoom(settings.readerZoom ?? 1);
   const zoomPercent = Math.round(zoomFactor * 100);
@@ -552,6 +597,21 @@ export function BookReaderView({
     }
 
     const targetPage = swipeState.targetPageIndex;
+    if (!settings.pageAnimationEnabled) {
+      if (willCommit && targetPage !== null) {
+        clearPageTransition();
+        onPageChange(targetPage);
+      }
+      setSwipeState({
+        phase: 'idle',
+        direction: null,
+        progress: 0,
+        targetPageIndex: null,
+        atBoundary: false,
+      });
+      return;
+    }
+
     setSwipeState((prev) => ({
       ...prev,
       phase: 'settling',
@@ -567,7 +627,7 @@ export function BookReaderView({
       settleTimerRef.current = null;
       if (willCommit && targetPage !== null) {
         // Commit page silently so keyframe animation does not double-play
-        setTurnDirection(null);
+        clearPageTransition();
         onPageChange(targetPage);
       }
       setSwipeState({
@@ -635,7 +695,7 @@ export function BookReaderView({
           color: paper.fg,
           borderColor: paper.border,
         }}
-        className={`relative flex min-h-[540px] sm:min-h-[620px] flex-1 flex-col justify-between ${marginClass} ${
+        className={`relative flex h-full min-h-[540px] sm:min-h-[620px] flex-1 flex-col justify-between ${marginClass} ${
           side === 'left'
             ? 'rounded-l-[22px] border-y border-l'
             : side === 'right'
@@ -812,13 +872,48 @@ export function BookReaderView({
     );
   };
 
+  const renderEndOfBookColumn = () => (
+    <div
+      style={{
+        backgroundColor: paper.bg,
+        borderColor: paper.border,
+        color: paper.muted,
+      }}
+      className="flex h-full min-h-[540px] sm:min-h-[620px] flex-col items-center justify-center rounded-r-[22px] border-y border-r p-10 text-center"
+    >
+      <BookOpen className="h-7 w-7 opacity-40" aria-hidden="true" />
+      <p className="mt-3 text-sm font-medium">End of book</p>
+      <button
+        type="button"
+        onClick={onBackToLibrary}
+        className="mt-4 min-h-[40px] rounded-full bg-[var(--m3-secondary-container)] px-5 text-xs font-semibold text-[var(--m3-on-secondary-container)]"
+      >
+        Return to Library
+      </button>
+    </div>
+  );
+
+  const renderSpreadBody = (indices: number[]) => {
+    if (spreadMode === 'double') {
+      return (
+        <div className="w-full grid grid-cols-2 shadow-md rounded-[22px]">
+          {renderPageColumn(indices[0], 'left')}
+          {indices[1] !== undefined
+            ? renderPageColumn(indices[1], 'right')
+            : renderEndOfBookColumn()}
+        </div>
+      );
+    }
+    return renderPageColumn(indices[0] ?? 0, 'single');
+  };
+
   return (
     <div
       data-testid="book-reader-view"
       data-spread-mode={spreadMode}
       data-animation-enabled={String(settings.pageAnimationEnabled)}
       data-swipe-enabled={String(settings.swipePageTurnEnabled)}
-      className="relative flex min-h-screen flex-col bg-[var(--m3-surface)] text-[var(--m3-on-surface)]"
+      className="relative flex min-h-screen flex-col overflow-x-clip bg-[var(--m3-surface)] text-[var(--m3-on-surface)]"
     >
       {/* Brightness & Warm Night Filter Overlay (pointer-events-none so all controls remain clickable) */}
       <div
@@ -937,7 +1032,7 @@ export function BookReaderView({
       </header>
 
       {/* Main Reading Stage */}
-      <main className="relative flex flex-1 items-center justify-center px-3 py-5 sm:px-6 sm:py-8 pb-28">
+      <main className="relative flex flex-1 items-center justify-center overflow-x-clip px-3 py-5 sm:px-6 sm:py-8 pb-28">
         <div className="book-stage relative w-full max-w-6xl">
           {/* Highlight mode instruction strip */}
           {highlightMode && (
@@ -989,54 +1084,9 @@ export function BookReaderView({
               swipeState.phase === 'dragging' ? 'select-none' : ''
             }`}
           >
-            {/* Folding Leaf Overlay during 3D Curl in 2-page spread */}
-            {settings.pageAnimationEnabled &&
-              settings.pageAnimationStyle === 'curl' &&
-              spreadMode === 'double' &&
-              turnDirection &&
-              turnTick > 0 && (
-                <div
-                  key={`leaf-${turnTick}`}
-                  aria-hidden="true"
-                  style={{ backgroundColor: paper.bg, borderColor: paper.border }}
-                  className={`pointer-events-none absolute top-0 bottom-0 z-10 w-1/2 rounded-[22px] border shadow-xl ${
-                    turnDirection === 'next'
-                      ? 'left-1/2 animate-leaf-forward'
-                      : 'right-1/2 animate-leaf-backward'
-                  }`}
-                />
-              )}
-
-            {spreadMode === 'double' ? (
-              <div
-                key={`spread-${visibleIndices.join('-')}-${turnTick}`}
-                className={`w-full grid grid-cols-2 shadow-md rounded-[22px] ${animationClass}`}
-              >
-                {renderPageColumn(visibleIndices[0], 'left')}
-                {visibleIndices[1] !== undefined ? (
-                  renderPageColumn(visibleIndices[1], 'right')
-                ) : (
-                  <div
-                    style={{
-                      backgroundColor: paper.bg,
-                      borderColor: paper.border,
-                      color: paper.muted,
-                    }}
-                    className="flex min-h-[540px] sm:min-h-[620px] flex-col items-center justify-center rounded-r-[22px] border-y border-r p-10 text-center"
-                  >
-                    <BookOpen className="h-7 w-7 opacity-40" aria-hidden="true" />
-                    <p className="mt-3 text-sm font-medium">End of book</p>
-                    <button
-                      type="button"
-                      onClick={onBackToLibrary}
-                      className="mt-4 min-h-[40px] rounded-full bg-[var(--m3-secondary-container)] px-5 text-xs font-semibold text-[var(--m3-on-secondary-container)]"
-                    >
-                      Return to Library
-                    </button>
-                  </div>
-                )}
-              </div>
-            ) : swipeState.phase !== 'idle' && swipeState.direction ? (
+            {spreadMode === 'single' &&
+            swipeState.phase !== 'idle' &&
+            swipeState.direction ? (
               (() => {
                 const visuals = computePageTurnVisuals(
                   swipeState.progress,
@@ -1078,7 +1128,7 @@ export function BookReaderView({
                 return (
                   <div
                     data-testid="swipe-peel-container"
-                    className="relative mx-auto w-full max-w-2xl overflow-hidden rounded-[22px]"
+                    className="book-stage relative mx-auto w-full max-w-2xl overflow-hidden rounded-[22px]"
                   >
                     {/* Underneath Revealed Page */}
                     <div
@@ -1125,12 +1175,202 @@ export function BookReaderView({
                   </div>
                 );
               })()
+            ) : pageTransition && settings.pageAnimationEnabled ? (
+              (() => {
+                const desc = resolvePageTransition(
+                  pageTransition.style,
+                  pageTransition.direction,
+                  spreadMode
+                );
+
+                // 2-Page Spread Physical Half-Page Book Curl:
+                // Forward: right page lifts & turns across center spine to land on top of left page.
+                // Backward: left page lifts & turns across center spine to land on top of right page.
+                if (desc.useHalfPageBookFlip) {
+                  const plan = resolveDoubleSpreadCurl(
+                    pageTransition.fromIndices,
+                    visibleIndices,
+                    pageTransition.direction
+                  );
+                  const isNext = plan.direction === 'next';
+                  const frontSide = plan.leafStartSide;
+                  const backSide = frontSide === 'right' ? 'left' : 'right';
+
+                  return (
+                    <div className="relative w-full py-10 -my-10 overflow-clip">
+                      <div
+                        data-testid="page-transition-stage"
+                        data-transition-style="curl"
+                        data-transition-mode="half-page-book"
+                        data-transition-direction={plan.direction}
+                        style={{
+                          height: pageTransition.lockedHeight
+                            ? `${pageTransition.lockedHeight}px`
+                            : undefined,
+                        }}
+                        className="book-stage-3d relative w-full"
+                      >
+                        {/* Static Open-Book Base Spread Underneath */}
+                        <div className="h-full w-full grid grid-cols-2 shadow-md rounded-[22px]">
+                          <div className="relative h-full overflow-hidden rounded-l-[22px]">
+                            {plan.staticLeftIndex !== undefined
+                              ? renderPageColumn(plan.staticLeftIndex, 'left')
+                              : renderEndOfBookColumn()}
+                            <div
+                              key={`lsh-${pageTransition.tick}`}
+                              aria-hidden="true"
+                              style={{
+                                background:
+                                  'linear-gradient(to left, rgba(0,0,0,0.28), rgba(0,0,0,0.08) 45%, transparent)',
+                              }}
+                              className={`pointer-events-none absolute inset-0 ${
+                                isNext
+                                  ? 'animate-book-landing-shadow'
+                                  : 'animate-book-reveal-shadow'
+                              }`}
+                            />
+                          </div>
+
+                          <div className="relative h-full overflow-hidden rounded-r-[22px]">
+                            {plan.staticRightIndex !== undefined
+                              ? renderPageColumn(plan.staticRightIndex, 'right')
+                              : renderEndOfBookColumn()}
+                            <div
+                              key={`rsh-${pageTransition.tick}`}
+                              aria-hidden="true"
+                              style={{
+                                background:
+                                  'linear-gradient(to right, rgba(0,0,0,0.28), rgba(0,0,0,0.08) 45%, transparent)',
+                              }}
+                              className={`pointer-events-none absolute inset-0 ${
+                                isNext
+                                  ? 'animate-book-reveal-shadow'
+                                  : 'animate-book-landing-shadow'
+                              }`}
+                            />
+                          </div>
+                        </div>
+
+                        {/* 3D Half-Page Flipping Book Leaf Hinged Along Center Spine */}
+                        <div
+                          key={`leaf-${pageTransition.tick}`}
+                          data-testid="book-flip-leaf"
+                          aria-hidden="true"
+                          className={`book-leaf-3d pointer-events-none absolute top-0 bottom-0 z-20 w-1/2 will-change-transform ${
+                            plan.leafStartSide === 'right' ? 'left-1/2' : 'left-0'
+                          } ${plan.leafClass}`}
+                        >
+                          {/* Front Face (Outgoing half page lifting up) */}
+                          <div
+                            data-testid="book-flip-front"
+                            className="book-leaf-face absolute inset-0 overflow-hidden shadow-xl"
+                          >
+                            {plan.leafFrontIndex !== undefined
+                              ? renderPageColumn(plan.leafFrontIndex, frontSide)
+                              : renderEndOfBookColumn()}
+                            <div
+                              aria-hidden="true"
+                              style={{
+                                background:
+                                  frontSide === 'right'
+                                    ? 'linear-gradient(to right, rgba(0,0,0,0.12), transparent 28%, rgba(0,0,0,0.06))'
+                                    : 'linear-gradient(to left, rgba(0,0,0,0.12), transparent 28%, rgba(0,0,0,0.06))',
+                              }}
+                              className="pointer-events-none absolute inset-0"
+                            />
+                          </div>
+
+                          {/* Back Face (Incoming half page landing face-up on opposite side) */}
+                          <div
+                            data-testid="book-flip-back"
+                            className="book-leaf-face book-leaf-back absolute inset-0 overflow-hidden shadow-xl"
+                          >
+                            {plan.leafBackIndex !== undefined
+                              ? renderPageColumn(plan.leafBackIndex, backSide)
+                              : renderEndOfBookColumn()}
+                            <div
+                              aria-hidden="true"
+                              style={{
+                                background:
+                                  backSide === 'left'
+                                    ? 'linear-gradient(to left, rgba(0,0,0,0.14), transparent 30%, rgba(255,255,255,0.06))'
+                                    : 'linear-gradient(to right, rgba(0,0,0,0.14), transparent 30%, rgba(255,255,255,0.06))',
+                              }}
+                              className="pointer-events-none absolute inset-0"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                }
+
+                const wrapperWidthClass =
+                  spreadMode === 'double' ? 'w-full' : 'mx-auto w-full max-w-2xl';
+                return (
+                  <div
+                    data-testid="page-transition-stage"
+                    data-transition-style={desc.style}
+                    data-transition-direction={desc.direction}
+                    style={{
+                      height: pageTransition.lockedHeight
+                        ? `${pageTransition.lockedHeight}px`
+                        : undefined,
+                    }}
+                    className={`book-stage relative overflow-clip rounded-[22px] ${wrapperWidthClass}`}
+                  >
+                    {/* Incoming Target Page / Spread */}
+                    <div
+                      key={`in-${pageTransition.tick}`}
+                      data-testid="page-transition-incoming"
+                      className={`relative will-change-transform ${
+                        desc.outgoingOnTop ? 'z-0' : 'z-10'
+                      } ${desc.incomingClass}`}
+                    >
+                      {renderSpreadBody(visibleIndices)}
+                      {desc.showCurlShadow && !desc.outgoingOnTop && (
+                        <div
+                          aria-hidden="true"
+                          style={{
+                            background:
+                              'linear-gradient(to right, rgba(0,0,0,0.34), rgba(0,0,0,0.10) 45%, transparent)',
+                          }}
+                          className="pointer-events-none absolute top-0 bottom-0 -right-8 w-8"
+                        />
+                      )}
+                    </div>
+
+                    {/* Outgoing Previous Page / Spread */}
+                    <div
+                      key={`out-${pageTransition.tick}`}
+                      data-testid="page-transition-outgoing"
+                      aria-hidden="true"
+                      className={`pointer-events-none absolute inset-0 will-change-transform ${
+                        desc.outgoingOnTop ? 'z-10' : 'z-0'
+                      } ${desc.outgoingClass}`}
+                    >
+                      {renderSpreadBody(pageTransition.fromIndices)}
+                      {desc.showCurlShadow && desc.outgoingOnTop && (
+                        <div
+                          aria-hidden="true"
+                          style={{
+                            background:
+                              'linear-gradient(to right, rgba(0,0,0,0.38), rgba(0,0,0,0.12) 45%, transparent)',
+                          }}
+                          className="pointer-events-none absolute top-0 bottom-0 -right-8 w-8"
+                        />
+                      )}
+                    </div>
+                  </div>
+                );
+              })()
             ) : (
               <div
-                key={`spread-${visibleIndices.join('-')}-${turnTick}`}
-                className={`mx-auto w-full max-w-2xl ${animationClass}`}
+                className={
+                  spreadMode === 'double' ? 'w-full' : 'mx-auto w-full max-w-2xl'
+                }
               >
-                {renderPageColumn(visibleIndices[0] ?? 0, 'single')}
+                {renderSpreadBody(visibleIndices)}
               </div>
             )}
           </div>
@@ -1386,9 +1626,7 @@ export function BookReaderView({
               value={book.currentPage}
               onChange={(e) => {
                 const next = Number(e.target.value);
-                setTurnDirection(next >= book.currentPage ? 'next' : 'prev');
-                setTurnTick((t) => t + 1);
-                onPageChange(next);
+                triggerPageChange(next, next >= book.currentPage ? 'next' : 'prev');
               }}
               aria-label="Jump to page"
               className="m3-slider hidden md:block w-32 lg:w-44"

@@ -126,10 +126,16 @@
   --m3-on-secondary-container: #d3e6e8;
 }
 
+html {
+  scrollbar-gutter: stable;
+  overflow-x: clip;
+}
+
 body {
   font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
   background-color: var(--m3-surface);
   color: var(--m3-on-surface);
+  overflow-x: clip;
   transition: background-color 180ms cubic-bezier(0.2, 0, 0, 1),
     color 180ms cubic-bezier(0.2, 0, 0, 1);
 }
@@ -158,67 +164,31 @@ body {
   font-family: 'JetBrains Mono', ui-monospace, monospace;
 }
 
-/* Realistic 3D Page Turn Animations (compositor-only: transform & opacity) */
+/* Realistic Two-Layer Page Turn Animations (compositor-only: transform & opacity) */
 .book-stage {
-  perspective: 2200px;
+  perspective: 1800px;
 }
 
-@keyframes pageCurlNext {
+/* 1. 3D Page Curl — Next (outgoing page peels left with 3D fold, revealing incoming page beneath) */
+@keyframes turnCurlOutNext {
   0% {
-    opacity: 0.72;
-    transform: rotateY(-24deg) translateX(22px) scale(0.985);
+    opacity: 1;
+    transform: translate3d(0%, 0, 0) rotateY(0deg);
   }
-  50% {
-    opacity: 0.94;
-    transform: rotateY(-6deg) translateX(4px) scale(0.996);
+  55% {
+    opacity: 0.98;
+    transform: translate3d(-52%, 0, 0) rotateY(-34deg);
   }
   100% {
-    opacity: 1;
-    transform: rotateY(0deg) translateX(0) scale(1);
+    opacity: 0.2;
+    transform: translate3d(-104%, 0, 0) rotateY(-64deg);
   }
 }
 
-@keyframes pageCurlPrev {
+@keyframes turnCurlInNext {
   0% {
-    opacity: 0.72;
-    transform: rotateY(24deg) translateX(-22px) scale(0.985);
-  }
-  50% {
-    opacity: 0.94;
-    transform: rotateY(6deg) translateX(-4px) scale(0.996);
-  }
-  100% {
-    opacity: 1;
-    transform: rotateY(0deg) translateX(0) scale(1);
-  }
-}
-
-@keyframes pageSlideNext {
-  0% {
-    opacity: 0;
-    transform: translateX(36px);
-  }
-  100% {
-    opacity: 1;
-    transform: translateX(0);
-  }
-}
-
-@keyframes pageSlidePrev {
-  0% {
-    opacity: 0;
-    transform: translateX(-36px);
-  }
-  100% {
-    opacity: 1;
-    transform: translateX(0);
-  }
-}
-
-@keyframes pageFadeIn {
-  0% {
-    opacity: 0;
-    transform: scale(0.992);
+    opacity: 0.78;
+    transform: scale(0.965);
   }
   100% {
     opacity: 1;
@@ -226,77 +196,247 @@ body {
   }
 }
 
-.animate-page-curl-next {
-  transform-origin: left center;
-  animation: pageCurlNext 360ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-
-.animate-page-curl-prev {
-  transform-origin: right center;
-  animation: pageCurlPrev 360ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-
-.animate-page-slide-next {
-  animation: pageSlideNext 260ms cubic-bezier(0.2, 0, 0, 1) forwards;
-}
-
-.animate-page-slide-prev {
-  animation: pageSlidePrev 260ms cubic-bezier(0.2, 0, 0, 1) forwards;
-}
-
-.animate-page-fade {
-  animation: pageFadeIn 220ms ease-out forwards;
-}
-
-/* Spine folding leaf overlay during 2-page curl animation */
-@keyframes leafFlipForward {
+/* 1b. 3D Page Curl — Prev (incoming page unfolds & sweeps in from left over outgoing page) */
+@keyframes turnCurlInPrev {
   0% {
-    opacity: 0.55;
-    transform: rotateY(0deg);
-  }
-  50% {
     opacity: 0.35;
-    transform: rotateY(-90deg);
+    transform: translate3d(-102%, 0, 0) rotateY(-56deg);
+  }
+  55% {
+    opacity: 0.98;
+    transform: translate3d(-34%, 0, 0) rotateY(-20deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0%, 0, 0) rotateY(0deg);
+  }
+}
+
+@keyframes turnCurlOutPrev {
+  0% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0.72;
+    transform: scale(0.965);
+  }
+}
+
+/* 2. Smooth Slide — Full-width synchronized push */
+@keyframes turnSlideOutNext {
+  0% {
+    opacity: 1;
+    transform: translate3d(0%, 0, 0);
+  }
+  100% {
+    opacity: 0.92;
+    transform: translate3d(-100%, 0, 0);
+  }
+}
+
+@keyframes turnSlideInNext {
+  0% {
+    opacity: 0.92;
+    transform: translate3d(100%, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0%, 0, 0);
+  }
+}
+
+@keyframes turnSlideOutPrev {
+  0% {
+    opacity: 1;
+    transform: translate3d(0%, 0, 0);
+  }
+  100% {
+    opacity: 0.92;
+    transform: translate3d(100%, 0, 0);
+  }
+}
+
+@keyframes turnSlideInPrev {
+  0% {
+    opacity: 0.92;
+    transform: translate3d(-100%, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0%, 0, 0);
+  }
+}
+
+/* 3. Crossfade — True simultaneous two-layer dissolve */
+@keyframes turnFadeOut {
+  0% {
+    opacity: 1;
+    transform: scale(1);
   }
   100% {
     opacity: 0;
-    transform: rotateY(-170deg);
+    transform: scale(0.985);
   }
 }
 
-@keyframes leafFlipBackward {
+@keyframes turnFadeIn {
   0% {
-    opacity: 0.55;
+    opacity: 0;
+    transform: scale(1.015);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.animate-turn-curl-out-next {
+  transform-origin: left center;
+  animation: turnCurlOutNext 420ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-turn-curl-in-next {
+  transform-origin: center center;
+  animation: turnCurlInNext 420ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-turn-curl-in-prev {
+  transform-origin: left center;
+  animation: turnCurlInPrev 420ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-turn-curl-out-prev {
+  transform-origin: center center;
+  animation: turnCurlOutPrev 420ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-turn-slide-out-next {
+  animation: turnSlideOutNext 320ms cubic-bezier(0.2, 0, 0, 1) forwards;
+}
+
+.animate-turn-slide-in-next {
+  animation: turnSlideInNext 320ms cubic-bezier(0.2, 0, 0, 1) forwards;
+}
+
+.animate-turn-slide-out-prev {
+  animation: turnSlideOutPrev 320ms cubic-bezier(0.2, 0, 0, 1) forwards;
+}
+
+.animate-turn-slide-in-prev {
+  animation: turnSlideInPrev 320ms cubic-bezier(0.2, 0, 0, 1) forwards;
+}
+
+.animate-turn-fade-out {
+  animation: turnFadeOut 300ms ease-in-out forwards;
+}
+
+.animate-turn-fade-in {
+  animation: turnFadeIn 300ms ease-in-out forwards;
+}
+
+/* 2-Page Spread Half-Page Physical Book-Leaf 3D Curl (hinged at center spine) */
+.book-stage-3d {
+  perspective: 3200px;
+}
+
+.book-leaf-3d {
+  transform-style: preserve-3d;
+}
+
+.book-leaf-face {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.book-leaf-back {
+  transform: rotateY(180deg);
+}
+
+@keyframes bookLeafFlipNext {
+  0% {
     transform: rotateY(0deg);
   }
-  50% {
-    opacity: 0.35;
-    transform: rotateY(90deg);
+  45% {
+    transform: rotateY(-82deg);
+  }
+  100% {
+    transform: rotateY(-180deg);
+  }
+}
+
+@keyframes bookLeafFlipPrev {
+  0% {
+    transform: rotateY(0deg);
+  }
+  45% {
+    transform: rotateY(82deg);
+  }
+  100% {
+    transform: rotateY(180deg);
+  }
+}
+
+@keyframes bookRevealShadow {
+  0% {
+    opacity: 0.28;
+  }
+  55% {
+    opacity: 0.08;
   }
   100% {
     opacity: 0;
-    transform: rotateY(170deg);
   }
 }
 
-.animate-leaf-forward {
-  transform-origin: left center;
-  animation: leafFlipForward 380ms cubic-bezier(0.25, 0.85, 0.3, 1) forwards;
+@keyframes bookLandingShadow {
+  0% {
+    opacity: 0;
+  }
+  45% {
+    opacity: 0.06;
+  }
+  72% {
+    opacity: 0.24;
+  }
+  100% {
+    opacity: 0;
+  }
 }
 
-.animate-leaf-backward {
+.animate-book-leaf-next {
+  transform-origin: left center;
+  animation: bookLeafFlipNext 540ms cubic-bezier(0.32, 0.04, 0.22, 1) forwards;
+}
+
+.animate-book-leaf-prev {
   transform-origin: right center;
-  animation: leafFlipBackward 380ms cubic-bezier(0.25, 0.85, 0.3, 1) forwards;
+  animation: bookLeafFlipPrev 540ms cubic-bezier(0.32, 0.04, 0.22, 1) forwards;
+}
+
+.animate-book-reveal-shadow {
+  animation: bookRevealShadow 540ms ease-out forwards;
+}
+
+.animate-book-landing-shadow {
+  animation: bookLandingShadow 540ms ease-in-out forwards;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .animate-page-curl-next,
-  .animate-page-curl-prev,
-  .animate-page-slide-next,
-  .animate-page-slide-prev,
-  .animate-page-fade,
-  .animate-leaf-forward,
-  .animate-leaf-backward {
+  .animate-turn-curl-out-next,
+  .animate-turn-curl-in-next,
+  .animate-turn-curl-in-prev,
+  .animate-turn-curl-out-prev,
+  .animate-turn-slide-out-next,
+  .animate-turn-slide-in-next,
+  .animate-turn-slide-out-prev,
+  .animate-turn-slide-in-prev,
+  .animate-turn-fade-out,
+  .animate-turn-fade-in,
+  .animate-book-leaf-next,
+  .animate-book-leaf-prev,
+  .animate-book-reveal-shadow,
+  .animate-book-landing-shadow {
     animation: none !important;
     transition: none !important;
   }

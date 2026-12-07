@@ -22,6 +22,12 @@ Item {
     readonly property int totalPageCount: useDirectPdf ? Math.max(1, directPdfPageCount) : Math.max(1, pageList.length)
     property int currentPage: book ? Math.max(0, Math.min(book.currentPage, Math.max(0, totalPageCount - 1))) : 0
     property real swipeOffsetX: 0
+    property int pageAnimToken: 0
+    property bool grabPending: false
+    property bool bookFlipForward: true
+    property var activeGrabResult: null
+    property var activeUnderGrabResult: null
+    readonly property bool pageAnimRunning: curlTurnAnim.running || bookLeafTurnAnim.running || slideTurnAnim.running || fadeTurnAnim.running
     property string activeHighlightColor: "amber"
 
     readonly property real zoomFactor: Math.max(0.75, Math.min(3.0, Number(settings.readerZoom || 1.0)))
@@ -125,10 +131,47 @@ Item {
         return "image://pdfpage/" + pageIdx + "/" + quantPx + "/" + encodeURIComponent(book.storedPath)
     }
 
-    function stepPage(delta) {
-        var maxIdx = Math.max(0, totalPageCount - 1)
-        var next = Math.max(0, Math.min(maxIdx, currentPage + delta))
-        if (next === currentPage) return
+    function finishPageAnimation() {
+        curlTurnAnim.stop()
+        bookLeafTurnAnim.stop()
+        slideTurnAnim.stop()
+        fadeTurnAnim.stop()
+        grabPending = false
+        animTranslate.x = 0
+        pageRotation.angle = 0
+        pageScale.xScale = 1.0
+        pageScale.yScale = 1.0
+        spreadBox.opacity = 1.0
+        spreadBox.z = 1
+        incomingCurlShadow.opacity = 0.0
+
+        leftCard.opacity = 1.0
+        rightCard.opacity = 1.0
+        leftCardFlipRot.angle = 0
+        rightCardFlipRot.angle = 0
+
+        bookLeafFront.visible = false
+        bookLeafFrontRot.angle = 0
+        bookLeafFrontShade.opacity = 0.0
+        bookLeafFrontImage.source = ""
+
+        staticUnderHalf.visible = false
+        staticUnderHalf.source = ""
+
+        outgoingOverlay.visible = false
+        outgoingOverlay.opacity = 1.0
+        outgoingOverlay.z = 2
+        outTranslate.x = 0
+        outRotation.angle = 0
+        outScale.xScale = 1.0
+        outScale.yScale = 1.0
+        outgoingCurlShadow.opacity = 0.0
+        outgoingSnapshot.source = ""
+        activeGrabResult = null
+        activeUnderGrabResult = null
+    }
+
+    function applyPageChange(next) {
         currentPage = next
         if (useDirectPdf) {
             if (pdfPositionLocked) {
@@ -141,15 +184,232 @@ Item {
             }
         }
         if (book) bookManager.updateProgress(book.bookId, currentPage)
-        if (settings.pageAnimationEnabled) {
-            if (settings.pageAnimationStyle === "fade") {
-                fadeAnim.restart()
-            } else if (settings.pageAnimationStyle === "slide") {
-                slideAnim.from = delta > 0 ? 32 : -32
-                slideAnim.restart()
-            } else {
-                curlAnim.restart()
+    }
+
+    function startPageAnimation(delta, hasSnapshot) {
+        var w = Math.max(240, spreadBox.width)
+        var isNext = delta > 0
+        var style = settings.pageAnimationStyle
+
+        if (style === "fade") {
+            spreadBox.z = 1
+            outgoingOverlay.z = 2
+            outgoingOverlay.visible = hasSnapshot
+            spreadBox.opacity = 0.0
+            pageScale.xScale = 1.015
+            pageScale.yScale = 1.015
+            outgoingOverlay.opacity = hasSnapshot ? 1.0 : 0.0
+            outScale.xScale = 1.0
+            outScale.yScale = 1.0
+            fadeTurnAnim.restart()
+            return
+        }
+
+        if (style === "slide") {
+            spreadBox.z = 2
+            outgoingOverlay.z = 1
+            outgoingOverlay.visible = hasSnapshot
+            spreadBox.opacity = 1.0
+            outgoingOverlay.opacity = 1.0
+            animTranslate.x = isNext ? w : -w
+            outTranslate.x = 0
+            slideInAnim.from = isNext ? w : -w
+            slideInAnim.to = 0
+            slideOutAnim.from = 0
+            slideOutAnim.to = isNext ? -w : w
+            slideTurnAnim.restart()
+            return
+        }
+
+        // 3D Page Curl (two-layer physical peel with dynamic paper edge shadow)
+        outgoingOverlay.visible = hasSnapshot
+        if (isNext) {
+            spreadBox.z = 1
+            outgoingOverlay.z = 3
+            animTranslate.x = 0
+            pageRotation.angle = 0
+            pageScale.xScale = 0.96
+            pageScale.yScale = 0.96
+            spreadBox.opacity = 0.78
+            incomingCurlShadow.opacity = 0.0
+
+            outTranslate.x = 0
+            outRotation.angle = 0
+            outScale.xScale = 1.0
+            outScale.yScale = 1.0
+            outgoingOverlay.opacity = 1.0
+            outgoingCurlShadow.opacity = hasSnapshot ? 0.95 : 0.0
+
+            curlInMove.from = 0; curlInMove.to = 0
+            curlInRot.from = 0; curlInRot.to = 0
+            curlInScaleX.from = 0.96; curlInScaleX.to = 1.0
+            curlInScaleY.from = 0.96; curlInScaleY.to = 1.0
+            curlInOpacity.from = 0.78; curlInOpacity.to = 1.0
+            curlInShadow.from = 0.0; curlInShadow.to = 0.0
+
+            curlOutMove.from = 0; curlOutMove.to = -w * 1.06
+            curlOutRot.from = 0; curlOutRot.to = -58
+            curlOutScaleX.from = 1.0; curlOutScaleX.to = 1.0
+            curlOutScaleY.from = 1.0; curlOutScaleY.to = 1.0
+            curlOutOpacity.from = 1.0; curlOutOpacity.to = 0.2
+            curlOutShadow.from = hasSnapshot ? 0.95 : 0.0; curlOutShadow.to = 0.0
+        } else {
+            spreadBox.z = 3
+            outgoingOverlay.z = 1
+            animTranslate.x = -w * 1.04
+            pageRotation.angle = -54
+            pageScale.xScale = 1.0
+            pageScale.yScale = 1.0
+            spreadBox.opacity = 0.35
+            incomingCurlShadow.opacity = 0.95
+
+            outTranslate.x = 0
+            outRotation.angle = 0
+            outScale.xScale = 1.0
+            outScale.yScale = 1.0
+            outgoingOverlay.opacity = 1.0
+            outgoingCurlShadow.opacity = 0.0
+
+            curlInMove.from = -w * 1.04; curlInMove.to = 0
+            curlInRot.from = -54; curlInRot.to = 0
+            curlInScaleX.from = 1.0; curlInScaleX.to = 1.0
+            curlInScaleY.from = 1.0; curlInScaleY.to = 1.0
+            curlInOpacity.from = 0.35; curlInOpacity.to = 1.0
+            curlInShadow.from = 0.95; curlInShadow.to = 0.0
+
+            curlOutMove.from = 0; curlOutMove.to = 0
+            curlOutRot.from = 0; curlOutRot.to = 0
+            curlOutScaleX.from = 1.0; curlOutScaleX.to = 0.96
+            curlOutScaleY.from = 1.0; curlOutScaleY.to = 0.96
+            curlOutOpacity.from = 1.0; curlOutOpacity.to = 0.72
+            curlOutShadow.from = 0.0; curlOutShadow.to = 0.0
+        }
+        curlTurnAnim.restart()
+    }
+
+    function startBookLeafFlip(delta) {
+        bookFlipForward = (delta > 0)
+        spreadBox.z = 1
+        staticUnderHalf.visible = true
+        bookLeafFront.visible = true
+        bookLeafFrontRot.angle = 0
+        bookLeafFrontShade.opacity = 0.0
+
+        if (bookFlipForward) {
+            leftCard.opacity = 0.0
+            leftCardFlipRot.angle = 0
+            rightCard.opacity = 1.0
+            rightCardFlipRot.angle = 0
+
+            leafPhase1Rot.from = 0
+            leafPhase1Rot.to = -90
+            leafPhase2LeftRot.from = 90
+            leafPhase2LeftRot.to = 0
+            leafPhase2RightRot.from = 0
+            leafPhase2RightRot.to = 0
+        } else {
+            rightCard.opacity = 0.0
+            rightCardFlipRot.angle = 0
+            leftCard.opacity = 1.0
+            leftCardFlipRot.angle = 0
+
+            leafPhase1Rot.from = 0
+            leafPhase1Rot.to = 90
+            leafPhase2LeftRot.from = 0
+            leafPhase2LeftRot.to = 0
+            leafPhase2RightRot.from = -90
+            leafPhase2RightRot.to = 0
+        }
+        bookLeafTurnAnim.restart()
+    }
+
+    function stepPage(delta) {
+        var maxIdx = Math.max(0, totalPageCount - 1)
+        var next = Math.max(0, Math.min(maxIdx, currentPage + delta))
+        if (next === currentPage) {
+            grabPending = false
+            return
+        }
+
+        finishPageAnimation()
+        pageAnimToken += 1
+        var myToken = pageAnimToken
+
+        if (!settings.pageAnimationEnabled) {
+            applyPageChange(next)
+            return
+        }
+
+        grabPending = true
+        swipeOffsetX = 0
+
+        // In 2-page spread mode with 3D Page Curl: flip the half-page leaf across the center spine
+        if (settings.pageAnimationStyle === "curl" && twoPageMode && leftCard.width > 10 && rightCard.visible && rightCard.width > 10) {
+            var isNext = delta > 0
+            var underCard = isNext ? leftCard : rightCard
+            var flipCard = isNext ? rightCard : leftCard
+            var underX = spreadBox.x + underCard.x
+            var underY = spreadBox.y + underCard.y
+            var underW = underCard.width
+            var underH = underCard.height
+            var flipX = spreadBox.x + flipCard.x
+            var flipY = spreadBox.y + flipCard.y
+            var flipW = flipCard.width
+            var flipH = flipCard.height
+
+            var okUnder = underCard.grabToImage(function(resUnder) {
+                if (myToken !== readerRoot.pageAnimToken) return
+                readerRoot.activeUnderGrabResult = resUnder
+                staticUnderHalf.x = underX
+                staticUnderHalf.y = underY
+                staticUnderHalf.width = underW
+                staticUnderHalf.height = underH
+                staticUnderHalf.source = resUnder.url
+
+                var okFlip = flipCard.grabToImage(function(resFlip) {
+                    if (myToken !== readerRoot.pageAnimToken) return
+                    readerRoot.grabPending = false
+                    readerRoot.activeGrabResult = resFlip
+                    bookLeafFront.x = flipX
+                    bookLeafFront.y = flipY
+                    bookLeafFront.width = flipW
+                    bookLeafFront.height = flipH
+                    bookLeafFrontImage.source = resFlip.url
+                    readerRoot.applyPageChange(next)
+                    readerRoot.startBookLeafFlip(delta)
+                })
+                if (!okFlip) {
+                    readerRoot.grabPending = false
+                    readerRoot.applyPageChange(next)
+                    readerRoot.startPageAnimation(delta, false)
+                }
+            })
+            if (!okUnder) {
+                grabPending = false
+                applyPageChange(next)
+                startPageAnimation(delta, false)
             }
+            return
+        }
+
+        if (spreadBox.width > 10 && spreadBox.height > 10) {
+            var ok = spreadBox.grabToImage(function(result) {
+                if (myToken !== readerRoot.pageAnimToken) return
+                readerRoot.grabPending = false
+                readerRoot.activeGrabResult = result
+                outgoingSnapshot.source = result.url
+                readerRoot.applyPageChange(next)
+                readerRoot.startPageAnimation(delta, true)
+            })
+            if (!ok) {
+                grabPending = false
+                applyPageChange(next)
+                startPageAnimation(delta, false)
+            }
+        } else {
+            grabPending = false
+            applyPageChange(next)
+            startPageAnimation(delta, false)
         }
     }
 
@@ -714,6 +974,7 @@ Item {
                 id: spreadBox
                 anchors.fill: parent
                 anchors.margins: readerRoot.width < 640 ? 10 : 22
+                z: 1
 
                 transform: [
                     Translate {
@@ -721,42 +982,46 @@ Item {
                         x: readerRoot.swipeOffsetX
 
                         Behavior on x {
-                            enabled: !swipeHandler.active && !slideAnim.running
+                            enabled: !swipeHandler.active && !readerRoot.pageAnimRunning && !readerRoot.grabPending
                             NumberAnimation { duration: 190; easing.type: Easing.OutCubic }
                         }
                     },
+                    Translate {
+                        id: animTranslate
+                        x: 0
+                    },
                     Rotation {
                         id: pageRotation
-                        origin.x: spreadBox.width / 2
+                        origin.x: 0
                         origin.y: spreadBox.height / 2
                         axis { x: 0; y: 1; z: 0 }
                         angle: 0
+                    },
+                    Scale {
+                        id: pageScale
+                        origin.x: spreadBox.width / 2
+                        origin.y: spreadBox.height / 2
+                        xScale: 1.0
+                        yScale: 1.0
                     }
                 ]
 
-                SequentialAnimation {
-                    id: curlAnim
-                    PropertyAnimation { target: pageRotation; property: "angle"; from: 0; to: -16; duration: 140; easing.type: Easing.InCubic }
-                    PropertyAnimation { target: pageRotation; property: "angle"; from: 12; to: 0; duration: 180; easing.type: Easing.OutCubic }
-                }
-
-                PropertyAnimation {
-                    id: slideAnim
-                    target: swipeTranslate
-                    property: "x"
-                    from: 28
-                    to: 0
-                    duration: 210
-                    easing.type: Easing.OutCubic
-                }
-
-                PropertyAnimation {
-                    id: fadeAnim
-                    target: spreadBox
-                    property: "opacity"
-                    from: 0.25
-                    to: 1.0
-                    duration: 200
+                // Trailing paper-curl edge shadow during reverse (prev) 3D curl
+                Rectangle {
+                    id: incomingCurlShadow
+                    z: 20
+                    anchors.top: parent.top
+                    anchors.bottom: parent.bottom
+                    anchors.left: parent.right
+                    width: 32
+                    opacity: 0.0
+                    visible: opacity > 0.01
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0.0; color: "#66000000" }
+                        GradientStop { position: 0.45; color: "#22000000" }
+                        GradientStop { position: 1.0; color: "#00000000" }
+                    }
                 }
 
                 DragHandler {
@@ -774,11 +1039,16 @@ Item {
                         if (!active) {
                             var offset = readerRoot.swipeOffsetX
                             var threshold = Math.min(90, spreadBox.width * 0.2)
-                            readerRoot.swipeOffsetX = 0
                             if (offset < -threshold) {
+                                readerRoot.grabPending = true
+                                readerRoot.swipeOffsetX = 0
                                 readerRoot.stepPage(readerRoot.twoPageMode ? 2 : 1)
                             } else if (offset > threshold) {
+                                readerRoot.grabPending = true
+                                readerRoot.swipeOffsetX = 0
                                 readerRoot.stepPage(readerRoot.twoPageMode ? -2 : -1)
+                            } else {
+                                readerRoot.swipeOffsetX = 0
                             }
                         }
                     }
@@ -798,6 +1068,14 @@ Item {
                         border.width: 1
                         border.color: readerRoot.theme.paperBorder
                         clip: true
+
+                        transform: Rotation {
+                            id: leftCardFlipRot
+                            origin.x: leftCard.width
+                            origin.y: leftCard.height / 2
+                            axis { x: 0; y: 1; z: 0 }
+                            angle: 0
+                        }
 
                         // Direct PDF interactive viewport (pinch-to-zoom + drag-to-position + lock across all pages)
                         Item {
@@ -958,6 +1236,14 @@ Item {
                         border.color: readerRoot.theme.paperBorder
                         clip: true
 
+                        transform: Rotation {
+                            id: rightCardFlipRot
+                            origin.x: 0
+                            origin.y: rightCard.height / 2
+                            axis { x: 0; y: 1; z: 0 }
+                            angle: 0
+                        }
+
                         Item {
                             id: rightPdfViewport
                             visible: readerRoot.useDirectPdf
@@ -1105,9 +1391,203 @@ Item {
                 }
             }
 
+            // Outgoing Page Snapshot Layer (powers true two-layer Curl, Slide, and Crossfade transitions)
+            Item {
+                id: outgoingOverlay
+                anchors.fill: spreadBox
+                visible: false
+                z: 2
+
+                transform: [
+                    Translate {
+                        id: outTranslate
+                        x: 0
+                    },
+                    Rotation {
+                        id: outRotation
+                        origin.x: 0
+                        origin.y: outgoingOverlay.height / 2
+                        axis { x: 0; y: 1; z: 0 }
+                        angle: 0
+                    },
+                    Scale {
+                        id: outScale
+                        origin.x: outgoingOverlay.width / 2
+                        origin.y: outgoingOverlay.height / 2
+                        xScale: 1.0
+                        yScale: 1.0
+                    }
+                ]
+
+                Image {
+                    id: outgoingSnapshot
+                    anchors.fill: parent
+                    fillMode: Image.Stretch
+                    smooth: true
+                    cache: false
+                }
+
+                // Trailing paper-curl edge shadow during forward (next) 3D curl
+                Rectangle {
+                    id: outgoingCurlShadow
+                    anchors.top: parent.top
+                    anchors.bottom: parent.bottom
+                    anchors.left: parent.right
+                    width: 32
+                    opacity: 0.0
+                    visible: opacity > 0.01
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0.0; color: "#66000000" }
+                        GradientStop { position: 0.45; color: "#22000000" }
+                        GradientStop { position: 1.0; color: "#00000000" }
+                    }
+                }
+            }
+
+            // Static Base Half Underlay (holds old left/right half while the flipping leaf lands on top)
+            Image {
+                id: staticUnderHalf
+                visible: false
+                z: 0
+                fillMode: Image.Stretch
+                smooth: true
+                cache: false
+            }
+
+            // Flipping Half-Page Book Leaf Front Face (2-page 3D curl hinged along center spine)
+            Item {
+                id: bookLeafFront
+                visible: false
+                z: 4
+
+                transform: Rotation {
+                    id: bookLeafFrontRot
+                    origin.x: readerRoot.bookFlipForward ? 0 : bookLeafFront.width
+                    origin.y: bookLeafFront.height / 2
+                    axis { x: 0; y: 1; z: 0 }
+                    angle: 0
+                }
+
+                Image {
+                    id: bookLeafFrontImage
+                    anchors.fill: parent
+                    fillMode: Image.Stretch
+                    smooth: true
+                    cache: false
+                }
+
+                Rectangle {
+                    id: bookLeafFrontShade
+                    anchors.fill: parent
+                    color: "#000000"
+                    opacity: 0.0
+                }
+            }
+
+            // 1a. 2-Page Spread Half-Page Physical Book-Leaf 3D Curl
+            SequentialAnimation {
+                id: bookLeafTurnAnim
+
+                // Phase 1: Outgoing half lifts from right (or left) up to 90deg at the center spine
+                ParallelAnimation {
+                    NumberAnimation {
+                        id: leafPhase1Rot
+                        target: bookLeafFrontRot
+                        property: "angle"
+                        duration: 230
+                        easing.type: Easing.InQuad
+                    }
+                    NumberAnimation {
+                        id: leafPhase1Shade
+                        target: bookLeafFrontShade
+                        property: "opacity"
+                        from: 0.0
+                        to: 0.22
+                        duration: 230
+                        easing.type: Easing.InQuad
+                    }
+                }
+
+                // Midpoint at 90deg spine: swap to incoming opposite half standing vertically at spine
+                ScriptAction {
+                    script: {
+                        bookLeafFront.visible = false
+                        if (readerRoot.bookFlipForward) {
+                            leftCardFlipRot.angle = 90
+                            leftCard.opacity = 1.0
+                        } else {
+                            rightCardFlipRot.angle = -90
+                            rightCard.opacity = 1.0
+                        }
+                    }
+                }
+
+                // Phase 2: Incoming opposite half swings down from center spine onto the opposite side
+                ParallelAnimation {
+                    NumberAnimation {
+                        id: leafPhase2LeftRot
+                        target: leftCardFlipRot
+                        property: "angle"
+                        duration: 260
+                        easing.type: Easing.OutCubic
+                    }
+                    NumberAnimation {
+                        id: leafPhase2RightRot
+                        target: rightCardFlipRot
+                        property: "angle"
+                        duration: 260
+                        easing.type: Easing.OutCubic
+                    }
+                }
+
+                onFinished: readerRoot.finishPageAnimation()
+            }
+
+            // 1b. Single-Page 3D Page Curl Animation (two-layer peel + edge shadow + depth scale)
+            ParallelAnimation {
+                id: curlTurnAnim
+                NumberAnimation { id: curlInMove; target: animTranslate; property: "x"; duration: 380; easing.type: Easing.OutCubic }
+                NumberAnimation { id: curlInRot; target: pageRotation; property: "angle"; duration: 380; easing.type: Easing.OutCubic }
+                NumberAnimation { id: curlInScaleX; target: pageScale; property: "xScale"; duration: 380; easing.type: Easing.OutCubic }
+                NumberAnimation { id: curlInScaleY; target: pageScale; property: "yScale"; duration: 380; easing.type: Easing.OutCubic }
+                NumberAnimation { id: curlInOpacity; target: spreadBox; property: "opacity"; duration: 360; easing.type: Easing.OutCubic }
+                NumberAnimation { id: curlInShadow; target: incomingCurlShadow; property: "opacity"; duration: 360; easing.type: Easing.OutCubic }
+
+                NumberAnimation { id: curlOutMove; target: outTranslate; property: "x"; duration: 380; easing.type: Easing.OutCubic }
+                NumberAnimation { id: curlOutRot; target: outRotation; property: "angle"; duration: 380; easing.type: Easing.OutCubic }
+                NumberAnimation { id: curlOutScaleX; target: outScale; property: "xScale"; duration: 380; easing.type: Easing.OutCubic }
+                NumberAnimation { id: curlOutScaleY; target: outScale; property: "yScale"; duration: 380; easing.type: Easing.OutCubic }
+                NumberAnimation { id: curlOutOpacity; target: outgoingOverlay; property: "opacity"; duration: 380; easing.type: Easing.OutCubic }
+                NumberAnimation { id: curlOutShadow; target: outgoingCurlShadow; property: "opacity"; duration: 360; easing.type: Easing.OutCubic }
+
+                onFinished: readerRoot.finishPageAnimation()
+            }
+
+            // 2. Smooth Slide Animation (synchronized full-width two-page push)
+            ParallelAnimation {
+                id: slideTurnAnim
+                NumberAnimation { id: slideInAnim; target: animTranslate; property: "x"; duration: 310; easing.type: Easing.OutCubic }
+                NumberAnimation { id: slideOutAnim; target: outTranslate; property: "x"; duration: 310; easing.type: Easing.OutCubic }
+                onFinished: readerRoot.finishPageAnimation()
+            }
+
+            // 3. Crossfade Animation (simultaneous two-layer dissolve with subtle depth scale)
+            ParallelAnimation {
+                id: fadeTurnAnim
+                NumberAnimation { target: spreadBox; property: "opacity"; from: 0.0; to: 1.0; duration: 290; easing.type: Easing.OutCubic }
+                NumberAnimation { target: pageScale; property: "xScale"; from: 1.015; to: 1.0; duration: 290; easing.type: Easing.OutCubic }
+                NumberAnimation { target: pageScale; property: "yScale"; from: 1.015; to: 1.0; duration: 290; easing.type: Easing.OutCubic }
+                NumberAnimation { target: outgoingOverlay; property: "opacity"; from: 1.0; to: 0.0; duration: 290; easing.type: Easing.OutCubic }
+                NumberAnimation { target: outScale; property: "xScale"; from: 1.0; to: 0.985; duration: 290; easing.type: Easing.OutCubic }
+                NumberAnimation { target: outScale; property: "yScale"; from: 1.0; to: 0.985; duration: 290; easing.type: Easing.OutCubic }
+                onFinished: readerRoot.finishPageAnimation()
+            }
+
             // Warm Amber Night Filter Overlay
             Rectangle {
                 anchors.fill: parent
+                z: 10
                 visible: readerRoot.settings.warmNightFilter
                 color: "#ffa83c"
                 opacity: 0.14
@@ -1116,6 +1596,7 @@ Item {
             // Brightness Dimmer Overlay
             Rectangle {
                 anchors.fill: parent
+                z: 10
                 color: "#000000"
                 opacity: Math.max(0, 1.0 - Number(readerRoot.settings.brightness)) * 0.72
             }
