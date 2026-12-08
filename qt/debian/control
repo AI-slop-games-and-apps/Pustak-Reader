@@ -7,7 +7,9 @@ Rules-Requires-Root: no
 
 Package: pustak-reader
 Architecture: any
-Depends: libqt6core6t64 | libqt6core6,
+Depends: zlib1g,
+         libpoppler-qt6-3t64 | libpoppler-qt6-3,
+         libqt6core6t64 | libqt6core6,
          libqt6gui6t64 | libqt6gui6,
          libqt6qml6,
          libqt6quick6,
