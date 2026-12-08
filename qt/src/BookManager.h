@@ -17,6 +17,7 @@ struct BookItem {
     qint64 fileSizeBytes = 0;
     int currentPage = 0;
     int totalPages = 1;
+    QString coverPath;
 };
 
 struct HighlightItem {
@@ -46,7 +47,8 @@ public:
         FileSizeLabelRole,
         CurrentPageRole,
         TotalPagesRole,
-        ProgressPercentRole
+        ProgressPercentRole,
+        CoverUrlRole
     };
 
     explicit BookManager(QObject *parent = nullptr);
@@ -83,6 +85,9 @@ signals:
 
 private:
     QString resolveDestinationDirectory() const;
+    QString resolveCoverDirectory() const;
+    QString generatePdfCoverThumbnail(const QString &bookId, const QString &pdfPath) const;
+    QString resolveCoverUrl(const BookItem &book) const;
     QString formatFileSize(qint64 bytes) const;
     QString pickCoverAccent(const QString &seed) const;
     QString sanitizeFileName(const QString &rawName) const;

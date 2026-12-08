@@ -13,7 +13,7 @@ import {
   Minus,
   Moon,
   Plus,
-  Settings,
+  Search,
   Square,
   StickyNote,
   Sun,
@@ -24,6 +24,7 @@ import {
   ZoomIn,
 } from 'lucide-react';
 import { DirectPdfViewport } from './DirectPdfViewport';
+import { searchBookPages } from '../lib/bookSearch';
 import {
   downloadAllNotesAsSeparateFilesZip,
   downloadSeparateNoteFile,
@@ -34,6 +35,7 @@ import {
   resolvePageChangePdfViewport,
 } from '../lib/pdfViewport';
 import {
+  computeSwipeSettleDurationMs,
   resolveDoubleSpreadCurl,
   resolvePageTransition,
 } from '../lib/pageTransitions';
@@ -175,7 +177,6 @@ export function BookReaderView({
   onBackToLibrary,
   onPageChange,
   onUpdateSettings,
-  onOpenSettings,
   onAddHighlight,
   onRemoveHighlight,
   onCreateNote,
@@ -200,6 +201,10 @@ export function BookReaderView({
   const [showNotesDrawer, setShowNotesDrawer] = useState(false);
   const [showBrightnessPopover, setShowBrightnessPopover] = useState(false);
   const [showZoomPopover, setShowZoomPopover] = useState(false);
+  const [showSearchMenu, setShowSearchMenu] = useState(false);
+  const [searchInput, setSearchInput] = useState('');
+  const [submittedQuery, setSubmittedQuery] = useState('');
+  const [activeMatchIdx, setActiveMatchIdx] = useState(0);
   const [pdfPan, setPdfPan] = useState<{ x: number; y: number }>(() =>
     settings.pdfPositionLocked
       ? { x: settings.pdfPanX ?? 0, y: settings.pdfPanY ?? 0 }
@@ -210,6 +215,11 @@ export function BookReaderView({
   const [noteFormError, setNoteFormError] = useState<string | null>(null);
   const [notePageTarget, setNotePageTarget] = useState(book.currentPage);
   const noteInputRef = useRef<HTMLTextAreaElement | null>(null);
+  const searchMenuInputRef = useRef<HTMLInputElement | null>(null);
+  const searchMenuRef = useRef<HTMLDivElement | null>(null);
+  const searchHeaderRef = useRef<HTMLDivElement | null>(null);
+  const navLongPressTimerRef = useRef<number | null>(null);
+  const navLongPressedRef = useRef(false);
   const stageContainerRef = useRef<HTMLDivElement | null>(null);
   const settleTimerRef = useRef<number | null>(null);
 
@@ -240,12 +250,14 @@ export function BookReaderView({
     progress: number;
     targetPageIndex: number | null;
     atBoundary: boolean;
+    settleDurationMs: number;
   }>({
     phase: 'idle',
     direction: null,
     progress: 0,
     targetPageIndex: null,
     atBoundary: false,
+    settleDurationMs: 260,
   });
 
   const clearPageTransition = useCallback(() => {
@@ -376,9 +388,17 @@ export function BookReaderView({
     [book.currentPage, pages.length, spreadMode, triggerPageChange]
   );
 
-  // Keyboard navigation (Left/Right arrows, PageUp/PageDown)
+  // Keyboard navigation (Left/Right arrows, PageUp/PageDown, Escape)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowToc(false);
+        setShowNotesDrawer(false);
+        setShowBrightnessPopover(false);
+        setShowZoomPopover(false);
+        setShowSearchMenu(false);
+        return;
+      }
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'TEXTAREA' || tag === 'INPUT') return;
       if (e.key === 'ArrowRight' || e.key === 'PageDown') {
@@ -387,16 +407,126 @@ export function BookReaderView({
       } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
         e.preventDefault();
         navigatePage('prev');
-      } else if (e.key === 'Escape') {
-        setShowToc(false);
-        setShowNotesDrawer(false);
-        setShowBrightnessPopover(false);
-        setShowZoomPopover(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [navigatePage]);
+
+  // Close search submenu when clicking outside of it and the header search control
+  useEffect(() => {
+    if (!showSearchMenu) return;
+    const onPointerDownOutside = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (!target) return;
+      if (searchMenuRef.current?.contains(target)) return;
+      if (searchHeaderRef.current?.contains(target)) return;
+      setShowSearchMenu(false);
+    };
+    document.addEventListener('pointerdown', onPointerDownOutside);
+    return () => document.removeEventListener('pointerdown', onPointerDownOutside);
+  }, [showSearchMenu]);
+
+  // Clear pending nav long-press timer on unmount
+  useEffect(() => {
+    return () => {
+      if (navLongPressTimerRef.current !== null) {
+        window.clearTimeout(navLongPressTimerRef.current);
+      }
+    };
+  }, []);
+
+  const searchResults = useMemo(
+    () => searchBookPages(pages, submittedQuery),
+    [pages, submittedQuery]
+  );
+
+  const openSearchMenu = useCallback((focusInput = true) => {
+    setShowToc(false);
+    setShowNotesDrawer(false);
+    setShowBrightnessPopover(false);
+    setShowZoomPopover(false);
+    setShowSearchMenu(true);
+    if (focusInput) {
+      window.setTimeout(() => {
+        searchMenuInputRef.current?.focus();
+      }, 40);
+    }
+  }, []);
+
+  const jumpToSearchMatch = useCallback(
+    (matchIdx: number, matchesList = searchResults.matches) => {
+      if (matchesList.length === 0) return;
+      const wrapped =
+        ((matchIdx % matchesList.length) + matchesList.length) % matchesList.length;
+      setActiveMatchIdx(wrapped);
+      const targetPage = matchesList[wrapped].pageIndex;
+      if (targetPage !== book.currentPage) {
+        triggerPageChange(targetPage, targetPage >= book.currentPage ? 'next' : 'prev');
+      }
+    },
+    [book.currentPage, searchResults.matches, triggerPageChange]
+  );
+
+  const runWordSearch = useCallback(
+    (rawValue: string) => {
+      const trimmed = rawValue.trim();
+      setSearchInput(rawValue);
+      setShowSearchMenu(true);
+      if (!trimmed) {
+        setSubmittedQuery('');
+        setActiveMatchIdx(0);
+        return;
+      }
+
+      const nextRes = searchBookPages(pages, trimmed);
+      const isSameQuery = trimmed.toLowerCase() === submittedQuery.toLowerCase();
+      setSubmittedQuery(trimmed);
+
+      if (nextRes.matches.length > 0) {
+        const nextIdx = isSameQuery
+          ? (activeMatchIdx + 1) % nextRes.matches.length
+          : 0;
+        jumpToSearchMatch(nextIdx, nextRes.matches);
+      } else {
+        setActiveMatchIdx(0);
+      }
+    },
+    [activeMatchIdx, jumpToSearchMatch, pages, submittedQuery]
+  );
+
+  const startNavLongPress = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    navLongPressedRef.current = false;
+    if (navLongPressTimerRef.current !== null) {
+      window.clearTimeout(navLongPressTimerRef.current);
+    }
+    navLongPressTimerRef.current = window.setTimeout(() => {
+      navLongPressTimerRef.current = null;
+      navLongPressedRef.current = true;
+      openSearchMenu(true);
+    }, 420);
+  };
+
+  const cancelNavLongPress = () => {
+    if (navLongPressTimerRef.current !== null) {
+      window.clearTimeout(navLongPressTimerRef.current);
+      navLongPressTimerRef.current = null;
+    }
+  };
+
+  const handleNavButtonClick = (direction: 'prev' | 'next') => {
+    cancelNavLongPress();
+    if (navLongPressedRef.current) {
+      navLongPressedRef.current = false;
+      return;
+    }
+    if (direction === 'prev' && canGoPrev) {
+      navigatePage('prev');
+    } else if (direction === 'next' && canGoNext) {
+      navigatePage('next');
+    }
+  };
 
   const paper = PAPER_STYLES[settings.paperTheme] ?? PAPER_STYLES.alabaster;
   const fontClass = FONT_CLASS_MAP[settings.fontFamily] ?? 'font-book-lora';
@@ -480,7 +610,7 @@ export function BookReaderView({
     if (!settings.swipePageTurnEnabled) return;
     // In Direct PDF mode: unlocked = drag to position page; locked = swipe to turn pages with saved framing!
     if (isShowingDirectPdf && !pdfPositionLocked) return;
-    if (showToc || showNotesDrawer || showBrightnessPopover || showZoomPopover) return;
+    if (showToc || showNotesDrawer || showBrightnessPopover || showZoomPopover || showSearchMenu) return;
     if (swipeState.phase === 'settling') return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
 
@@ -551,6 +681,7 @@ export function BookReaderView({
       progress,
       targetPageIndex,
       atBoundary,
+      settleDurationMs: 260,
     });
   };
 
@@ -589,6 +720,7 @@ export function BookReaderView({
         progress: 0,
         targetPageIndex: null,
         atBoundary: false,
+        settleDurationMs: 260,
       });
       if (willCommit && swipeState.direction) {
         navigatePage(swipeState.direction);
@@ -608,21 +740,28 @@ export function BookReaderView({
         progress: 0,
         targetPageIndex: null,
         atBoundary: false,
+        settleDurationMs: 260,
       });
       return;
     }
+
+    const durationMs = computeSwipeSettleDurationMs(
+      swipeState.progress,
+      willCommit,
+      settings.pageAnimationStyle
+    );
 
     setSwipeState((prev) => ({
       ...prev,
       phase: 'settling',
       progress: willCommit ? 1 : 0,
+      settleDurationMs: durationMs,
     }));
 
     if (settleTimerRef.current !== null) {
       window.clearTimeout(settleTimerRef.current);
     }
 
-    const durationMs = willCommit ? 270 : 220;
     settleTimerRef.current = window.setTimeout(() => {
       settleTimerRef.current = null;
       if (willCommit && targetPage !== null) {
@@ -636,8 +775,9 @@ export function BookReaderView({
         progress: 0,
         targetPageIndex: null,
         atBoundary: false,
+        settleDurationMs: 260,
       });
-    }, durationMs);
+    }, durationMs + 15);
   };
 
   const handleParagraphInteract = (
@@ -1026,18 +1166,266 @@ export function BookReaderView({
               )}
             </button>
 
-            <button
-              type="button"
-              onClick={onOpenSettings}
-              aria-label="Open reader settings"
-              title="Reader Settings"
-              className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-[var(--m3-on-surface-variant)] hover:bg-[var(--m3-surface-high)]"
-            >
-              <Settings className="h-5 w-5" aria-hidden="true" />
-            </button>
+            {/* Search Control: small inline box on large screens, icon-only on phone */}
+            <div ref={searchHeaderRef} className="relative flex items-center">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  runWordSearch(searchInput);
+                }}
+                className="hidden md:flex items-center h-9 w-48 lg:w-56 rounded-full border border-[var(--m3-outline-variant)] bg-[var(--m3-surface-low)] pl-1 pr-2 focus-within:border-[var(--m3-primary)] focus-within:ring-1 focus-within:ring-[var(--m3-primary)] transition-colors"
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (showSearchMenu) {
+                      setShowSearchMenu(false);
+                    } else {
+                      openSearchMenu(false);
+                    }
+                  }}
+                  aria-label="Toggle search and page jump menu"
+                  aria-expanded={showSearchMenu}
+                  title="Search word or jump to page"
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[var(--m3-on-surface-variant)] hover:bg-[var(--m3-surface-high)]"
+                >
+                  <Search className="h-4 w-4" aria-hidden="true" />
+                </button>
+                <input
+                  type="text"
+                  role="searchbox"
+                  inputMode="search"
+                  enterKeyHint="search"
+                  value={searchInput}
+                  onChange={(e) => setSearchInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') setShowSearchMenu(false);
+                  }}
+                  placeholder="Search word…"
+                  aria-label="Search word in book"
+                  className="min-w-0 flex-1 bg-transparent px-1.5 text-xs text-[var(--m3-on-surface)] placeholder:text-[var(--m3-on-surface-variant)]/75 focus:outline-none"
+                />
+                {searchInput && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchInput('');
+                      setSubmittedQuery('');
+                      setActiveMatchIdx(0);
+                    }}
+                    aria-label="Clear search"
+                    className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[var(--m3-on-surface-variant)] hover:bg-[var(--m3-surface-high)]"
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                )}
+              </form>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (showSearchMenu) {
+                    setShowSearchMenu(false);
+                  } else {
+                    openSearchMenu(true);
+                  }
+                }}
+                aria-label="Search book and jump to page"
+                aria-expanded={showSearchMenu}
+                title="Search & Page Slider"
+                className={`flex md:hidden min-h-[44px] min-w-[44px] items-center justify-center rounded-full transition-colors ${
+                  showSearchMenu
+                    ? 'bg-[var(--m3-secondary-container)] text-[var(--m3-on-secondary-container)]'
+                    : 'text-[var(--m3-on-surface-variant)] hover:bg-[var(--m3-surface-high)]'
+                }`}
+              >
+                <Search className="h-5 w-5" aria-hidden="true" />
+              </button>
+            </div>
           </div>
         </div>
       </header>
+
+      {/* Search & Page Slider Submenu (opened via top Search control or long-pressing Prev/Next) */}
+      {showSearchMenu && (
+        <div
+          ref={searchMenuRef}
+          role="dialog"
+          aria-label="Search book and page slider"
+          data-testid="reader-search-submenu"
+          className="fixed top-[60px] right-3 sm:right-6 z-40 w-[min(calc(100vw-24px),360px)] rounded-3xl border border-[var(--m3-outline-variant)] bg-[var(--m3-surface)] p-4 shadow-2xl space-y-3.5"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold tracking-wide text-[var(--m3-on-surface)]">
+              Search &amp; Go to Page
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowSearchMenu(false)}
+              aria-label="Close search menu"
+              className="flex h-7 w-7 items-center justify-center rounded-full text-[var(--m3-on-surface-variant)] hover:bg-[var(--m3-surface-high)]"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+
+          {/* Word Search Box */}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              runWordSearch(searchInput);
+            }}
+            className="flex items-center gap-1.5 rounded-2xl border border-[var(--m3-outline-variant)] bg-[var(--m3-surface-low)] pl-3 pr-1.5 py-1 focus-within:border-[var(--m3-primary)] focus-within:ring-1 focus-within:ring-[var(--m3-primary)]"
+          >
+            <Search
+              className="h-4 w-4 shrink-0 text-[var(--m3-on-surface-variant)]"
+              aria-hidden="true"
+            />
+            <input
+              ref={searchMenuInputRef}
+              type="text"
+              role="searchbox"
+              inputMode="search"
+              enterKeyHint="search"
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') setShowSearchMenu(false);
+              }}
+              placeholder="Search for a word…"
+              aria-label="Search word inside menu"
+              className="min-w-0 flex-1 bg-transparent py-1.5 text-sm text-[var(--m3-on-surface)] placeholder:text-[var(--m3-on-surface-variant)]/75 focus:outline-none"
+            />
+            {searchInput && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchInput('');
+                  setSubmittedQuery('');
+                  setActiveMatchIdx(0);
+                  searchMenuInputRef.current?.focus();
+                }}
+                aria-label="Clear search text"
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[var(--m3-on-surface-variant)] hover:bg-[var(--m3-surface-high)]"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            )}
+            <button
+              type="submit"
+              className="rounded-xl bg-[var(--m3-primary)] px-3 py-1.5 text-xs font-semibold text-[var(--m3-on-primary)] hover:opacity-95 shrink-0"
+            >
+              Find
+            </button>
+          </form>
+
+          {/* Word Search Matches */}
+          {submittedQuery && (
+            <div className="space-y-2 border-t border-[var(--m3-outline-variant)]/40 pt-2.5">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="text-[var(--m3-on-surface-variant)]">
+                  {searchResults.matches.length > 0
+                    ? `${searchResults.totalOccurrences} ${
+                        searchResults.totalOccurrences === 1 ? 'match' : 'matches'
+                      } on ${searchResults.matches.length} ${
+                        searchResults.matches.length === 1 ? 'page' : 'pages'
+                      }`
+                    : `No matches for "${submittedQuery}"`}
+                </span>
+                {searchResults.matches.length > 1 && (
+                  <div className="flex items-center gap-1">
+                    <span className="tabular-nums text-[11px] font-medium text-[var(--m3-on-surface-variant)] mr-0.5">
+                      {activeMatchIdx + 1}/{searchResults.matches.length}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => jumpToSearchMatch(activeMatchIdx - 1)}
+                      aria-label="Previous search match"
+                      className="flex h-6 w-6 items-center justify-center rounded-full bg-[var(--m3-surface-container)] hover:bg-[var(--m3-surface-high)]"
+                    >
+                      <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => jumpToSearchMatch(activeMatchIdx + 1)}
+                      aria-label="Next search match"
+                      className="flex h-6 w-6 items-center justify-center rounded-full bg-[var(--m3-surface-container)] hover:bg-[var(--m3-surface-high)]"
+                    >
+                      <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {searchResults.matches.length > 0 && (
+                <div className="max-h-44 space-y-1.5 overflow-y-auto pr-0.5">
+                  {searchResults.matches.map((match, idx) => {
+                    const isActive = idx === activeMatchIdx;
+                    return (
+                      <button
+                        key={`${match.pageIndex}-${idx}`}
+                        type="button"
+                        onClick={() => jumpToSearchMatch(idx)}
+                        className={`w-full rounded-2xl border px-3 py-2 text-left transition-colors ${
+                          isActive
+                            ? 'border-[var(--m3-primary)] bg-[var(--m3-primary-container)]/50'
+                            : 'border-[var(--m3-outline-variant)]/50 bg-[var(--m3-surface-low)] hover:bg-[var(--m3-surface-high)]'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-[var(--m3-on-surface)]">
+                          <span className="truncate">
+                            Page {match.pageNumber} · {match.chapterTitle}
+                          </span>
+                          <span className="shrink-0 tabular-nums text-[var(--m3-primary)]">
+                            ×{match.occurrences}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 line-clamp-2 text-[11px] leading-relaxed text-[var(--m3-on-surface-variant)]">
+                          {match.snippetBefore}
+                          <mark className="rounded bg-[var(--m3-primary-container)] px-0.5 font-semibold text-[var(--m3-on-primary-container)]">
+                            {match.snippetMatch}
+                          </mark>
+                          {match.snippetAfter}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Page Slider Directly Below Search Box */}
+          <div className="space-y-2 border-t border-[var(--m3-outline-variant)]/50 pt-3">
+            <div className="flex items-center justify-between text-xs font-semibold text-[var(--m3-on-surface)]">
+              <label htmlFor="submenu-page-slider">Page Slider</label>
+              <span className="tabular-nums text-[var(--m3-primary)]">{pageLabel}</span>
+            </div>
+            <input
+              id="submenu-page-slider"
+              type="range"
+              min={1}
+              max={Math.max(1, pages.length)}
+              value={Math.min(Math.max(1, pages.length), (visibleIndices[0] ?? 0) + 1)}
+              onChange={(e) => {
+                const nextIdx = Math.max(
+                  0,
+                  Math.min(pages.length - 1, Number(e.target.value) - 1)
+                );
+                if (nextIdx !== book.currentPage) {
+                  triggerPageChange(nextIdx, nextIdx >= book.currentPage ? 'next' : 'prev');
+                }
+              }}
+              aria-label="Page slider"
+              className="m3-slider w-full"
+            />
+            <div className="flex items-center justify-between text-[11px] tabular-nums text-[var(--m3-on-surface-variant)]">
+              <span>Page 1</span>
+              <span>Page {pages.length}</span>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Main Reading Stage */}
       <main className="relative flex flex-1 items-center justify-center overflow-x-clip px-3 py-5 sm:px-6 sm:py-8 pb-28">
@@ -1101,8 +1489,9 @@ export function BookReaderView({
                   swipeState.direction
                 );
                 const isSettling = swipeState.phase === 'settling';
+                const settleMs = swipeState.settleDurationMs;
                 const transitionStyle = isSettling
-                  ? 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 240ms ease-out'
+                  ? `transform ${settleMs}ms cubic-bezier(0.22, 1, 0.36, 1), opacity ${Math.max(110, settleMs - 15)}ms ease-out`
                   : 'none';
                 const currentIdx = visibleIndices[0] ?? 0;
                 const isNext = swipeState.direction === 'next';
@@ -1127,7 +1516,78 @@ export function BookReaderView({
                   );
                 }
 
-                // Physical two-layer page peel:
+                // Respect selected pageAnimationStyle while continuing smoothly from current finger position
+                if (settings.pageAnimationStyle === 'slide') {
+                  const currentShift = isNext
+                    ? -swipeState.progress * 100
+                    : swipeState.progress * 100;
+                  const targetShift = isNext
+                    ? (1 - swipeState.progress) * 100
+                    : -(1 - swipeState.progress) * 100;
+                  return (
+                    <div
+                      data-testid="swipe-peel-container"
+                      className="relative mx-auto w-full max-w-2xl overflow-hidden rounded-[22px]"
+                    >
+                      <div
+                        style={{
+                          transform: `translate3d(${currentShift}%, 0, 0)`,
+                          transition: transitionStyle,
+                        }}
+                        className="relative z-0 will-change-transform"
+                      >
+                        {renderPageColumn(currentIdx, 'single')}
+                      </div>
+                      <div
+                        style={{
+                          transform: `translate3d(${targetShift}%, 0, 0)`,
+                          transition: transitionStyle,
+                        }}
+                        className="absolute inset-0 z-10 will-change-transform"
+                      >
+                        {renderPageColumn(swipeState.targetPageIndex!, 'single')}
+                      </div>
+                    </div>
+                  );
+                }
+
+                if (settings.pageAnimationStyle === 'fade') {
+                  const currentShift = isNext
+                    ? -swipeState.progress * 16
+                    : swipeState.progress * 16;
+                  const targetShift = isNext
+                    ? (1 - swipeState.progress) * 4
+                    : -(1 - swipeState.progress) * 4;
+                  return (
+                    <div
+                      data-testid="swipe-peel-container"
+                      className="relative mx-auto w-full max-w-2xl overflow-hidden rounded-[22px]"
+                    >
+                      <div
+                        style={{
+                          transform: `translate3d(${targetShift}%, 0, 0) scale(${1.015 - swipeState.progress * 0.015})`,
+                          opacity: swipeState.progress,
+                          transition: transitionStyle,
+                        }}
+                        className="relative z-0 will-change-transform"
+                      >
+                        {renderPageColumn(swipeState.targetPageIndex!, 'single')}
+                      </div>
+                      <div
+                        style={{
+                          transform: `translate3d(${currentShift}%, 0, 0) scale(${1 - swipeState.progress * 0.015})`,
+                          opacity: 1 - swipeState.progress,
+                          transition: transitionStyle,
+                        }}
+                        className="absolute inset-0 z-10 will-change-transform"
+                      >
+                        {renderPageColumn(currentIdx, 'single')}
+                      </div>
+                    </div>
+                  );
+                }
+
+                // Physical two-layer 3D page peel (default "curl"):
                 // - Swiping Next: current page peels left on top, revealing next page beneath
                 // - Swiping Prev: previous page sweeps in from left over current page
                 const underIdx = isNext ? swipeState.targetPageIndex! : currentIdx;
@@ -1648,20 +2108,36 @@ export function BookReaderView({
 
             <button
               type="button"
-              onClick={() => navigatePage('prev')}
-              disabled={!canGoPrev}
-              aria-label="Previous page"
-              className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full bg-[var(--m3-surface-container)] text-[var(--m3-on-surface)] transition-colors hover:bg-[var(--m3-surface-high)] disabled:opacity-40"
+              onPointerDown={startNavLongPress}
+              onPointerUp={cancelNavLongPress}
+              onPointerLeave={cancelNavLongPress}
+              onPointerCancel={cancelNavLongPress}
+              onContextMenu={(e) => e.preventDefault()}
+              onClick={() => handleNavButtonClick('prev')}
+              aria-disabled={!canGoPrev}
+              aria-label="Previous page (long press for search and page slider)"
+              title="Previous page · Long-press for search & page slider"
+              className={`flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-full bg-[var(--m3-surface-container)] text-[var(--m3-on-surface)] transition-colors hover:bg-[var(--m3-surface-high)] ${
+                !canGoPrev ? 'opacity-40' : ''
+              }`}
             >
               <ChevronLeft className="h-5 w-5" aria-hidden="true" />
             </button>
 
             <button
               type="button"
-              onClick={() => navigatePage('next')}
-              disabled={!canGoNext}
-              aria-label="Next page"
-              className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full bg-[var(--m3-primary)] text-[var(--m3-on-primary)] transition-opacity hover:opacity-95 disabled:opacity-40"
+              onPointerDown={startNavLongPress}
+              onPointerUp={cancelNavLongPress}
+              onPointerLeave={cancelNavLongPress}
+              onPointerCancel={cancelNavLongPress}
+              onContextMenu={(e) => e.preventDefault()}
+              onClick={() => handleNavButtonClick('next')}
+              aria-disabled={!canGoNext}
+              aria-label="Next page (long press for search and page slider)"
+              title="Next page · Long-press for search & page slider"
+              className={`flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-full bg-[var(--m3-primary)] text-[var(--m3-on-primary)] transition-opacity hover:opacity-95 ${
+                !canGoNext ? 'opacity-40' : ''
+              }`}
             >
               <ChevronRight className="h-5 w-5" aria-hidden="true" />
             </button>

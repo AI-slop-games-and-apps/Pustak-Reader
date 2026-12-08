@@ -55,10 +55,31 @@ export async function parsePdfFile(file: File): Promise<ParsedPdfBook> {
 
     let pdfImageDataUrl: string | undefined;
     if (context) {
+      // Paint solid white background first so transparent PDF pages never export black in JPEG
+      context.fillStyle = '#ffffff';
+      context.fillRect(0, 0, canvas.width, canvas.height);
       await page.render({ canvasContext: context, viewport, canvas }).promise;
       pdfImageDataUrl = canvas.toDataURL('image/jpeg', 0.88);
       if (p === 1) {
-        coverUrl = pdfImageDataUrl;
+        // Generate a crisp, lightweight thumbnail of page 1 for the main menu preview card
+        const maxThumbWidth = 420;
+        if (canvas.width > maxThumbWidth) {
+          const ratio = maxThumbWidth / canvas.width;
+          const thumbCanvas = document.createElement('canvas');
+          thumbCanvas.width = maxThumbWidth;
+          thumbCanvas.height = Math.max(1, Math.round(canvas.height * ratio));
+          const thumbCtx = thumbCanvas.getContext('2d');
+          if (thumbCtx) {
+            thumbCtx.fillStyle = '#ffffff';
+            thumbCtx.fillRect(0, 0, thumbCanvas.width, thumbCanvas.height);
+            thumbCtx.drawImage(canvas, 0, 0, thumbCanvas.width, thumbCanvas.height);
+            coverUrl = thumbCanvas.toDataURL('image/jpeg', 0.8);
+          } else {
+            coverUrl = pdfImageDataUrl;
+          }
+        } else {
+          coverUrl = pdfImageDataUrl;
+        }
       }
     }
 

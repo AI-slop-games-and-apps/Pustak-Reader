@@ -6,9 +6,11 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QPainter>
 #include <QRegularExpression>
 #include <QStandardPaths>
 #include <QUuid>
@@ -50,6 +52,7 @@ QVariant BookManager::data(const QModelIndex &index, int role) const {
             if (book.currentPage == 0) return 0;
             return qBound(0, static_cast<int>(qRound(((book.currentPage + 1.0) / book.totalPages) * 100.0)), 100);
         }
+        case CoverUrlRole: return resolveCoverUrl(book);
     }
     return {};
 }
@@ -65,7 +68,8 @@ QHash<int, QByteArray> BookManager::roleNames() const {
         {FileSizeLabelRole, "fileSizeLabel"},
         {CurrentPageRole, "currentPage"},
         {TotalPagesRole, "totalPages"},
-        {ProgressPercentRole, "progressPercent"}
+        {ProgressPercentRole, "progressPercent"},
+        {CoverUrlRole, "coverUrl"}
     };
 }
 
@@ -91,6 +95,56 @@ QString BookManager::resolveDestinationDirectory() const {
 #else
     return QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation) + QStringLiteral("/PustakReader/Books");
 #endif
+}
+
+QString BookManager::resolveCoverDirectory() const {
+#if defined(Q_OS_WASM)
+    return {};
+#else
+    return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/Covers");
+#endif
+}
+
+QString BookManager::generatePdfCoverThumbnail(const QString &bookId, const QString &pdfPath) const {
+#if defined(Q_OS_WASM)
+    Q_UNUSED(bookId);
+    Q_UNUSED(pdfPath);
+    return {};
+#else
+    if (bookId.isEmpty() || pdfPath.isEmpty() || !PdfRenderProvider::isSupported()) {
+        return {};
+    }
+    const QImage pageImg = PdfRenderProvider::renderPage(pdfPath, 0, 480);
+    if (pageImg.isNull()) {
+        return {};
+    }
+    const QString coverDir = resolveCoverDirectory();
+    if (coverDir.isEmpty() || !QDir().mkpath(coverDir)) {
+        return {};
+    }
+    // Composite onto solid white so transparent PDF backgrounds never save as black JPEG pixels
+    QImage flattened(pageImg.size(), QImage::Format_RGB32);
+    flattened.fill(Qt::white);
+    {
+        QPainter painter(&flattened);
+        painter.drawImage(0, 0, pageImg);
+    }
+    const QString outPath = coverDir + QLatin1Char('/') + sanitizeFileName(bookId) + QStringLiteral(".jpg");
+    if (!flattened.save(outPath, "JPEG", 85)) {
+        return {};
+    }
+    return outPath;
+#endif
+}
+
+QString BookManager::resolveCoverUrl(const BookItem &book) const {
+    if (!book.coverPath.isEmpty() && QFileInfo::exists(book.coverPath)) {
+        return QUrl::fromLocalFile(book.coverPath).toString();
+    }
+    if (book.format == QStringLiteral("pdf") && PdfRenderProvider::isSupported() && !book.storedPath.isEmpty()) {
+        return QStringLiteral("image://pdfpage/0/480/") + QString::fromUtf8(QUrl::toPercentEncoding(book.storedPath));
+    }
+    return {};
 }
 
 QString BookManager::formatFileSize(qint64 bytes) const {
@@ -436,6 +490,10 @@ bool BookManager::importBook(const QUrl &sourceUrl) {
         if (directPages > 0) {
             item.totalPages = directPages;
         }
+        const QString thumbPath = generatePdfCoverThumbnail(item.id, finalPath);
+        if (!thumbPath.isEmpty()) {
+            item.coverPath = thumbPath;
+        }
     }
 
     m_books.prepend(item);
@@ -476,6 +534,9 @@ void BookManager::clearUndo() {
     if (!m_lastRemoved.storedPath.isEmpty()) {
         QFile::remove(m_lastRemoved.storedPath);
     }
+    if (!m_lastRemoved.coverPath.isEmpty()) {
+        QFile::remove(m_lastRemoved.coverPath);
+    }
 #endif
     m_hasUndo = false;
     emit undoChanged();
@@ -505,6 +566,7 @@ QVariantMap BookManager::getBookById(const QString &bookId) const {
                 {QStringLiteral("format"), book.format},
                 {QStringLiteral("storedPath"), book.storedPath},
                 {QStringLiteral("coverAccent"), book.coverAccent},
+                {QStringLiteral("coverUrl"), resolveCoverUrl(book)},
                 {QStringLiteral("fileSizeLabel"), formatFileSize(book.fileSizeBytes)},
                 {QStringLiteral("currentPage"), book.currentPage},
                 {QStringLiteral("totalPages"), book.totalPages}
@@ -629,7 +691,8 @@ void BookManager::saveIndexMetadata() const {
             {QStringLiteral("coverAccent"), b.coverAccent},
             {QStringLiteral("fileSizeBytes"), static_cast<double>(b.fileSizeBytes)},
             {QStringLiteral("currentPage"), b.currentPage},
-            {QStringLiteral("totalPages"), b.totalPages}
+            {QStringLiteral("totalPages"), b.totalPages},
+            {QStringLiteral("coverPath"), b.coverPath}
         });
     }
 
@@ -660,7 +723,8 @@ void BookManager::loadIndexMetadata() {
             obj[QStringLiteral("coverAccent")].toString(pickCoverAccent(title)),
             static_cast<qint64>(obj[QStringLiteral("fileSizeBytes")].toDouble(0)),
             obj[QStringLiteral("currentPage")].toInt(),
-            obj[QStringLiteral("totalPages")].toInt(4)
+            obj[QStringLiteral("totalPages")].toInt(4),
+            obj[QStringLiteral("coverPath")].toString()
         });
     }
 }

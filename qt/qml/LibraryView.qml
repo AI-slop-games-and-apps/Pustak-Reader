@@ -594,16 +594,35 @@ Item {
                         anchors.margins: bookGrid.ultraCompact ? 6 : (bookGrid.compactCard ? 10 : 14)
                         spacing: bookGrid.ultraCompact ? 5 : 10
 
-                        // Book Cover Poster
+                        // Book Cover Poster (shows PDF first-page preview image when available)
                         Rectangle {
+                            id: coverFrame
+                            readonly property bool coverReady: coverPreviewImage.status === Image.Ready
+                                && String(model.coverUrl || "").length > 0
                             Layout.fillWidth: true
                             Layout.fillHeight: true
                             radius: bookGrid.ultraCompact ? 10 : 16
-                            color: model.coverAccent
+                            color: coverReady ? "#ffffff" : model.coverAccent
+                            border.width: coverReady ? 1 : 0
+                            border.color: libraryRoot.theme.outlineVariant
                             clip: true
 
-                            // Subtle spine strip on left
+                            Image {
+                                id: coverPreviewImage
+                                anchors.fill: parent
+                                anchors.margins: coverFrame.coverReady ? 3 : 0
+                                visible: coverFrame.coverReady
+                                source: model.coverUrl || ""
+                                fillMode: Image.PreserveAspectCrop
+                                verticalAlignment: Image.AlignTop
+                                asynchronous: true
+                                cache: true
+                                smooth: true
+                            }
+
+                            // Subtle spine strip on left (fallback poster only)
                             Rectangle {
+                                visible: !coverFrame.coverReady
                                 width: bookGrid.ultraCompact ? 6 : 12
                                 anchors.top: parent.top
                                 anchors.bottom: parent.bottom
@@ -613,6 +632,7 @@ Item {
                             }
 
                             ColumnLayout {
+                                visible: !coverFrame.coverReady
                                 anchors.fill: parent
                                 anchors.margins: bookGrid.ultraCompact ? 8 : 16
                                 spacing: 6

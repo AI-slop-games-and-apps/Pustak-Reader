@@ -520,7 +520,11 @@ export function LibraryView({
                         onError={() =>
                           setFailedCovers((prev) => ({ ...prev, [book.id]: true }))
                         }
-                        className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                        className={`h-full w-full transition-transform duration-300 group-hover:scale-[1.03] ${
+                          book.format === 'pdf'
+                            ? 'bg-white object-cover object-top'
+                            : 'object-cover'
+                        }`}
                       />
                     ) : (
                       <div

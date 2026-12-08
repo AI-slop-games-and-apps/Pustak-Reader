@@ -127,17 +127,28 @@ export default function App() {
     }
   }, [settings]);
 
-  // Persist lightweight book metadata & path references ONLY (no binary book copies on Web)
+  // Persist lightweight book metadata & path references (keep compact PDF page-1 preview thumbnails; never store full book binaries)
   useEffect(() => {
+    const metadataWithThumbs = books.map(({ coverUrl, ...rest }) => ({
+      ...rest,
+      coverUrl:
+        rest.isSample ||
+        (rest.format === 'pdf' && typeof coverUrl === 'string' && coverUrl.length <= 120_000)
+          ? coverUrl
+          : undefined,
+    }));
     try {
-      const metadataOnly = books.map(({ coverUrl, ...rest }) => ({
-        ...rest,
-        // Keep bundled cover URL paths; do not store base64 copies of uploaded book binaries
-        coverUrl: rest.isSample ? coverUrl : undefined,
-      }));
-      localStorage.setItem(STORAGE_KEYS.libraryMeta, JSON.stringify(metadataOnly));
+      localStorage.setItem(STORAGE_KEYS.libraryMeta, JSON.stringify(metadataWithThumbs));
     } catch {
-      // Ignore quota errors
+      try {
+        const metadataNoThumbs = books.map(({ coverUrl, ...rest }) => ({
+          ...rest,
+          coverUrl: rest.isSample ? coverUrl : undefined,
+        }));
+        localStorage.setItem(STORAGE_KEYS.libraryMeta, JSON.stringify(metadataNoThumbs));
+      } catch {
+        // Ignore quota errors
+      }
     }
   }, [books]);
 

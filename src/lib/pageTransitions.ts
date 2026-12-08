@@ -41,6 +41,22 @@ export function getPageTransitionDurationMs(
   return 300;
 }
 
+/**
+ * Computes remaining settle animation duration (ms) when releasing an interactive swipe
+ * from its current dragged progress (0..1), so the page continues smoothly from where
+ * the user's finger lifted rather than restarting from 0.
+ */
+export function computeSwipeSettleDurationMs(
+  progress: number,
+  willCommit: boolean,
+  style: PageAnimationStyle
+): number {
+  const clamped = Math.max(0, Math.min(1, progress));
+  const remainingFraction = willCommit ? 1 - clamped : clamped;
+  const baseMs = style === 'curl' ? 320 : style === 'slide' ? 280 : 260;
+  return Math.max(115, Math.round(baseMs * Math.max(0.24, remainingFraction)));
+}
+
 export function resolveDoubleSpreadCurl(
   fromIndices: number[],
   toIndices: number[],

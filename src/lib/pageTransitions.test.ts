@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  computeSwipeSettleDurationMs,
   getPageTransitionDurationMs,
   resolveDoubleSpreadCurl,
   resolvePageTransition,
@@ -76,4 +77,16 @@ test('resolvePageTransition configures true two-layer crossfade animation', () =
   assert.equal(fade.outgoingClass, 'animate-turn-fade-out');
   assert.equal(fade.incomingClass, 'animate-turn-fade-in');
   assert.equal(getPageTransitionDurationMs('fade'), 300);
+});
+
+test('computeSwipeSettleDurationMs scales remaining settle time proportionally to dragged progress', () => {
+  const earlyRelease = computeSwipeSettleDurationMs(0.2, true, 'curl');
+  const lateRelease = computeSwipeSettleDurationMs(0.75, true, 'curl');
+  assert.ok(lateRelease < earlyRelease);
+  assert.ok(lateRelease >= 115);
+
+  const tinyCancel = computeSwipeSettleDurationMs(0.08, false, 'slide');
+  const bigCancel = computeSwipeSettleDurationMs(0.45, false, 'slide');
+  assert.ok(tinyCancel < bigCancel);
+  assert.equal(tinyCancel, 115);
 });
