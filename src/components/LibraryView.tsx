@@ -492,7 +492,7 @@ export function LibraryView({
             return (
               <article
                 key={book.id}
-                className={`group flex flex-col overflow-hidden bg-[var(--m3-surface-low)] border border-[var(--m3-outline-variant)]/50 transition-transform duration-200 hover:-translate-y-0.5 ${
+                className={`group isolate flex flex-col overflow-hidden bg-[var(--m3-surface-low)] border border-[var(--m3-outline-variant)]/50 transition-transform duration-200 hover:-translate-y-0.5 ${
                   isDenseMobile
                     ? 'rounded-xl sm:rounded-[22px]'
                     : isTwoColMobile
@@ -500,8 +500,17 @@ export function LibraryView({
                       : 'rounded-[22px]'
                 }`}
               >
-                {/* Book Cover Button */}
-                <div className="relative">
+                {/* Book Cover Button — strictly clipped inside rounded cover frame */}
+                <div
+                  data-testid="book-cover-frame"
+                  className={`relative overflow-hidden isolate ${
+                    isDenseMobile
+                      ? 'rounded-t-xl sm:rounded-t-[22px]'
+                      : isTwoColMobile
+                        ? 'rounded-t-2xl sm:rounded-t-[22px]'
+                        : 'rounded-t-[22px]'
+                  }`}
+                >
                   <button
                     type="button"
                     onClick={handleOpenOrRelink}
@@ -510,7 +519,7 @@ export function LibraryView({
                         ? `Re-link and open ${book.title}`
                         : `Open ${book.title}`
                     }
-                    className="relative block aspect-[3/4] w-full overflow-hidden bg-[var(--m3-surface-container)] text-left focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[var(--m3-primary)]"
+                    className="relative block aspect-[3/4] w-full overflow-hidden rounded-[inherit] bg-[var(--m3-surface-container)] text-left focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[var(--m3-primary)]"
                   >
                     {!showFallbackCover ? (
                       <img
@@ -520,7 +529,7 @@ export function LibraryView({
                         onError={() =>
                           setFailedCovers((prev) => ({ ...prev, [book.id]: true }))
                         }
-                        className={`h-full w-full transition-transform duration-300 group-hover:scale-[1.03] ${
+                        className={`block h-full w-full transition-transform duration-300 group-hover:scale-[1.03] ${
                           book.format === 'pdf'
                             ? 'bg-white object-cover object-top'
                             : 'object-cover'
@@ -586,31 +595,37 @@ export function LibraryView({
                   }`}
                 >
                   <div>
-                    <h2
-                      className={`line-clamp-2 font-semibold text-[var(--m3-on-surface)] ${
-                        mobileBooksPerRow === 4
-                          ? 'text-[10px] leading-tight sm:text-base sm:leading-snug'
-                          : mobileBooksPerRow === 3
-                            ? 'text-[11px] leading-tight sm:text-base sm:leading-snug'
-                            : isTwoColMobile
-                              ? 'text-xs leading-snug sm:text-base'
-                              : 'text-base leading-snug'
-                      }`}
+                    <button
+                      type="button"
+                      onClick={handleOpenOrRelink}
+                      className="block w-full text-left rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--m3-primary)]"
                     >
-                      {book.title}
-                    </h2>
+                      <h2
+                        className={`line-clamp-2 font-semibold text-[var(--m3-on-surface)] group-hover:text-[var(--m3-primary)] transition-colors ${
+                          mobileBooksPerRow === 4
+                            ? 'text-[10px] leading-tight sm:text-base sm:leading-snug'
+                            : mobileBooksPerRow === 3
+                              ? 'text-[11px] leading-tight sm:text-base sm:leading-snug'
+                              : isTwoColMobile
+                                ? 'text-xs leading-snug sm:text-base'
+                                : 'text-base leading-snug'
+                        }`}
+                      >
+                        {book.title}
+                      </h2>
 
-                    <p
-                      className={`text-[var(--m3-on-surface-variant)] truncate ${
-                        isDenseMobile
-                          ? 'hidden sm:block sm:mt-1 sm:text-sm'
-                          : isTwoColMobile
-                            ? 'mt-0.5 text-[11px] sm:mt-1 sm:text-sm'
-                            : 'mt-1 text-sm'
-                      }`}
-                    >
-                      {book.author}
-                    </p>
+                      <p
+                        className={`text-[var(--m3-on-surface-variant)] truncate ${
+                          isDenseMobile
+                            ? 'hidden sm:block sm:mt-1 sm:text-sm'
+                            : isTwoColMobile
+                              ? 'mt-0.5 text-[11px] sm:mt-1 sm:text-sm'
+                              : 'mt-1 text-sm'
+                        }`}
+                      >
+                        {book.author}
+                      </p>
+                    </button>
 
                     {/* Clean unboxed metadata with typographic separators (no pills) */}
                     <p

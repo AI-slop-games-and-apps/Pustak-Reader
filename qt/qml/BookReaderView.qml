@@ -20,7 +20,8 @@ Item {
 
     property var pageList: (book && !useDirectPdf) ? bookManager.loadBookPages(book.bookId) : []
     readonly property int totalPageCount: useDirectPdf ? Math.max(1, directPdfPageCount) : Math.max(1, pageList.length)
-    property int currentPage: book ? Math.max(0, Math.min(book.currentPage, Math.max(0, totalPageCount - 1))) : 0
+    property bool pageRestoreCompleted: false
+    property int currentPage: 0
     property real swipeOffsetX: 0
     property int pageAnimToken: 0
     property bool grabPending: false
@@ -50,7 +51,25 @@ Item {
     signal backRequested()
     signal openSettings()
 
+    function restoreSavedPageForBook() {
+        if (!book || !book.bookId) {
+            currentPage = 0
+            return
+        }
+        var fresh = bookManager.getBookById(book.bookId)
+        var savedPage = (fresh && fresh.currentPage !== undefined)
+            ? Number(fresh.currentPage)
+            : Number(book.currentPage || 0)
+        if (isNaN(savedPage) || savedPage < 0) {
+            savedPage = 0
+        }
+        var maxIdx = Math.max(0, totalPageCount - 1)
+        currentPage = Math.max(0, Math.min(Math.floor(savedPage), maxIdx))
+    }
+
     Component.onCompleted: {
+        restoreSavedPageForBook()
+        pageRestoreCompleted = true
         if (settings.pdfPositionLocked) {
             var restored = clampPdfPan(Number(settings.pdfPanX || 0.0), Number(settings.pdfPanY || 0.0), zoomFactor)
             pdfPanX = restored.x
@@ -58,7 +77,20 @@ Item {
         }
     }
 
+    Component.onDestruction: {
+        if (pageRestoreCompleted && book && book.bookId) {
+            bookManager.updateProgress(book.bookId, currentPage)
+        }
+    }
+
+    onBookChanged: {
+        if (pageRestoreCompleted) {
+            restoreSavedPageForBook()
+        }
+    }
+
     onUseDirectPdfChanged: {
+        if (!pageRestoreCompleted) return
         if (currentPage >= totalPageCount) {
             currentPage = Math.max(0, totalPageCount - 1)
         }

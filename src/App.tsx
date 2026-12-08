@@ -10,6 +10,7 @@ import {
   buildNoteFilePath,
   DEFAULT_READER_SETTINGS,
   normalizeMobileBooksPerRow,
+  resolveResumePageIndex,
 } from './lib/readerRules';
 import { syncSystemPaletteOnRoot } from './lib/systemPalette';
 import type {
@@ -68,6 +69,7 @@ export default function App() {
     );
     return saved.map((book) => ({
       ...book,
+      currentPage: resolveResumePageIndex(book.currentPage, book.totalPages),
       coverUrl: book.isSample
         ? (sampleCoverById.get(book.id) ?? book.coverUrl)
         : book.coverUrl,
@@ -203,6 +205,7 @@ export default function App() {
             ? {
                 ...b,
                 totalPages: loaded.pages.length,
+                currentPage: resolveResumePageIndex(b.currentPage, loaded.pages.length),
                 chapters: loaded.record.chapters,
                 coverUrl: loaded.record.coverUrl ?? b.coverUrl,
                 filePath: loaded.record.filePath,
@@ -249,7 +252,7 @@ export default function App() {
         b.id === bookId
           ? {
               ...b,
-              currentPage: Math.max(0, Math.min(nextPage, Math.max(0, b.totalPages - 1))),
+              currentPage: resolveResumePageIndex(nextPage, b.totalPages),
               lastReadAt: new Date().toISOString(),
             }
           : b

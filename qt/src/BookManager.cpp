@@ -270,8 +270,16 @@ QStringList BookManager::extractPagesForBook(BookItem &book, bool *metadataUpdat
         pages.append(QStringLiteral("%1\n\n%2").arg(book.title, err));
     }
 
-    if (book.totalPages != pages.size()) {
-        book.totalPages = pages.size();
+    int authoritativeTotal = pages.size();
+    if (book.format == QStringLiteral("pdf") && PdfRenderProvider::isSupported()) {
+        const int directPages = PdfRenderProvider::pageCount(book.storedPath);
+        if (directPages > 0) {
+            authoritativeTotal = directPages;
+        }
+    }
+
+    if (book.totalPages != authoritativeTotal) {
+        book.totalPages = authoritativeTotal;
         book.currentPage = qBound(0, book.currentPage, qMax(0, book.totalPages - 1));
         if (metadataUpdated) *metadataUpdated = true;
     }
@@ -697,8 +705,9 @@ void BookManager::saveIndexMetadata() const {
     }
 
     QFile file(metaPath);
-    if (file.open(QIODevice::WriteOnly)) {
+    if (file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
         file.write(QJsonDocument(arr).toJson());
+        file.flush();
     }
 }
 

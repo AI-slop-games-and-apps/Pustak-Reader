@@ -222,6 +222,9 @@ export function BookReaderView({
   const navLongPressedRef = useRef(false);
   const stageContainerRef = useRef<HTMLDivElement | null>(null);
   const settleTimerRef = useRef<number | null>(null);
+  const pendingSwipeCommitRef = useRef<number | null>(null);
+  const onPageChangeRef = useRef(onPageChange);
+  onPageChangeRef.current = onPageChange;
 
   // Interactive page-swipe state (for phone/touch physical page turn feel)
   const gestureRef = useRef<{
@@ -272,6 +275,11 @@ export function BookReaderView({
     return () => {
       if (settleTimerRef.current !== null) {
         window.clearTimeout(settleTimerRef.current);
+        if (pendingSwipeCommitRef.current !== null) {
+          const pendingPage = pendingSwipeCommitRef.current;
+          pendingSwipeCommitRef.current = null;
+          onPageChangeRef.current(pendingPage);
+        }
       }
       if (transitionTimerRef.current !== null) {
         window.clearTimeout(transitionTimerRef.current);
@@ -762,8 +770,11 @@ export function BookReaderView({
       window.clearTimeout(settleTimerRef.current);
     }
 
+    pendingSwipeCommitRef.current = willCommit && targetPage !== null ? targetPage : null;
+
     settleTimerRef.current = window.setTimeout(() => {
       settleTimerRef.current = null;
+      pendingSwipeCommitRef.current = null;
       if (willCommit && targetPage !== null) {
         // Commit page silently so keyframe animation does not double-play
         clearPageTransition();

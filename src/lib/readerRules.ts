@@ -79,6 +79,21 @@ export function computeVisiblePageIndices(
 }
 
 /**
+ * Resolves the 0-indexed page a book should resume at when opened or re-linked,
+ * clamping safely to the valid [0, totalPages - 1] range.
+ */
+export function resolveResumePageIndex(
+  savedPage: number | undefined | null,
+  totalPages: number
+): number {
+  if (!Number.isFinite(totalPages) || totalPages <= 1) return 0;
+  const numeric = typeof savedPage === 'number' && Number.isFinite(savedPage)
+    ? Math.floor(savedPage)
+    : 0;
+  return Math.max(0, Math.min(numeric, Math.floor(totalPages) - 1));
+}
+
+/**
  * Computes the next or previous anchor page index given the current spread mode.
  */
 export function stepPageIndex(

@@ -581,6 +581,19 @@ Item {
                 width: bookGrid.cellWidth
                 height: bookGrid.cellHeight
 
+                function openThisBook() {
+                    libraryRoot.openBook({
+                        bookId: model.bookId,
+                        title: model.title,
+                        author: model.author,
+                        format: model.format,
+                        storedPath: model.storedPath,
+                        coverAccent: model.coverAccent,
+                        currentPage: model.currentPage,
+                        totalPages: model.totalPages
+                    })
+                }
+
                 Rectangle {
                     anchors.fill: parent
                     anchors.margins: bookGrid.ultraCompact ? 4 : 7
@@ -588,29 +601,38 @@ Item {
                     color: libraryRoot.theme.surfaceLow
                     border.width: 1
                     border.color: libraryRoot.theme.outlineVariant
+                    clip: true
+
+                    // Clicking anywhere on the book card opens and resumes from the last saved page
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: cardWrapper.openThisBook()
+                    }
 
                     ColumnLayout {
                         anchors.fill: parent
                         anchors.margins: bookGrid.ultraCompact ? 6 : (bookGrid.compactCard ? 10 : 14)
                         spacing: bookGrid.ultraCompact ? 5 : 10
 
-                        // Book Cover Poster (shows PDF first-page preview image when available)
+                        // Book Cover Poster (shows PDF first-page preview image clipped strictly inside the rounded frame)
                         Rectangle {
                             id: coverFrame
                             readonly property bool coverReady: coverPreviewImage.status === Image.Ready
                                 && String(model.coverUrl || "").length > 0
+                            readonly property real frameRadius: Math.min(
+                                bookGrid.ultraCompact ? 10 : 16,
+                                Math.max(0, Math.min(width, height) / 2)
+                            )
                             Layout.fillWidth: true
                             Layout.fillHeight: true
-                            radius: bookGrid.ultraCompact ? 10 : 16
+                            radius: frameRadius
                             color: coverReady ? "#ffffff" : model.coverAccent
-                            border.width: coverReady ? 1 : 0
-                            border.color: libraryRoot.theme.outlineVariant
                             clip: true
 
                             Image {
                                 id: coverPreviewImage
                                 anchors.fill: parent
-                                anchors.margins: coverFrame.coverReady ? 3 : 0
                                 visible: coverFrame.coverReady
                                 source: model.coverUrl || ""
                                 fillMode: Image.PreserveAspectCrop
@@ -618,6 +640,7 @@ Item {
                                 asynchronous: true
                                 cache: true
                                 smooth: true
+                                clip: true
                             }
 
                             // Subtle spine strip on left (fallback poster only)
@@ -670,19 +693,34 @@ Item {
                                 }
                             }
 
+                            // Pure-QtQuick rounded corner clip mask (inner cutout radius = 2*R - R = R)
+                            // so the preview image and spine strip never bleed past coverFrame's rounded corners
+                            Rectangle {
+                                visible: coverFrame.frameRadius > 0
+                                anchors.fill: parent
+                                anchors.margins: -coverFrame.frameRadius
+                                radius: coverFrame.frameRadius * 2
+                                color: "transparent"
+                                border.width: coverFrame.frameRadius
+                                border.color: libraryRoot.theme.surfaceLow
+                                z: 2
+                            }
+
+                            // Crisp rounded outline border rendered above the clipped preview image
+                            Rectangle {
+                                anchors.fill: parent
+                                radius: coverFrame.frameRadius
+                                color: "transparent"
+                                border.width: coverFrame.coverReady ? 1 : 0
+                                border.color: libraryRoot.theme.outlineVariant
+                                z: 3
+                            }
+
                             MouseArea {
                                 anchors.fill: parent
+                                z: 4
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: libraryRoot.openBook({
-                                    bookId: model.bookId,
-                                    title: model.title,
-                                    author: model.author,
-                                    format: model.format,
-                                    storedPath: model.storedPath,
-                                    coverAccent: model.coverAccent,
-                                    currentPage: model.currentPage,
-                                    totalPages: model.totalPages
-                                })
+                                onClicked: cardWrapper.openThisBook()
                             }
                         }
 
@@ -770,16 +808,7 @@ Item {
                                     MouseArea {
                                         anchors.fill: parent
                                         cursorShape: Qt.PointingHandCursor
-                                        onClicked: libraryRoot.openBook({
-                                            bookId: model.bookId,
-                                            title: model.title,
-                                            author: model.author,
-                                            format: model.format,
-                                            storedPath: model.storedPath,
-                                            coverAccent: model.coverAccent,
-                                            currentPage: model.currentPage,
-                                            totalPages: model.totalPages
-                                        })
+                                        onClicked: cardWrapper.openThisBook()
                                     }
                                 }
 

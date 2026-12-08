@@ -80,7 +80,8 @@ ApplicationWindow {
             theme: appTheme
             settings: appSettings
             onOpenBook: function(bookData) {
-                root.activeBook = bookData
+                var fresh = (bookData && bookData.bookId) ? bookManager.getBookById(bookData.bookId) : null
+                root.activeBook = (fresh && fresh.bookId) ? fresh : bookData
             }
         }
 

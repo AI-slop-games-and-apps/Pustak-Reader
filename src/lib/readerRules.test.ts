@@ -9,6 +9,7 @@ import {
   detectSpreadMode,
   normalizeMobileBooksPerRow,
   paginateChapters,
+  resolveResumePageIndex,
   resolveStoragePolicy,
   serializeNoteToMarkdown,
   stepPageIndex,
@@ -213,4 +214,16 @@ test('DEFAULT_READER_SETTINGS enables direct PDF rendering by default and starts
   assert.equal(DEFAULT_READER_SETTINGS.directPdfRendering, true);
   assert.equal(DEFAULT_READER_SETTINGS.readerZoom, 1);
 });
+
+test('resolveResumePageIndex restores saved pages accurately and clamps bounds safely', () => {
+  assert.equal(resolveResumePageIndex(4, 10), 4);
+  assert.equal(resolveResumePageIndex(0, 10), 0);
+  assert.equal(resolveResumePageIndex(15, 6), 5);
+  assert.equal(resolveResumePageIndex(-3, 6), 0);
+  assert.equal(resolveResumePageIndex(undefined, 6), 0);
+  assert.equal(resolveResumePageIndex(Number.NaN, 6), 0);
+  assert.equal(resolveResumePageIndex(3, 1), 0);
+  assert.equal(resolveResumePageIndex(2.8, 10), 2);
+});
+
 
