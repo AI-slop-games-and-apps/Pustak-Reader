@@ -7,6 +7,7 @@
 #include <fstream>
 #include <map>
 #include <sstream>
+#include <string_view>
 #include <unordered_map>
 
 #include <zlib.h>
@@ -1277,12 +1278,35 @@ std::string extractTextFromPdfContentStream(const std::string &content, const CM
                 lastString = decodePdfLiteralString(content, cur);
                 continue;
             }
-            if (c == '<' && cur + 1 < et && content[cur + 1] != '<') {
-                size_t gt = content.find('>', cur + 1);
-                if (gt == std::string::npos || gt > et) break;
-                std::string hex = content.substr(cur + 1, gt - cur - 1);
-                lastString = decodePdfHexWithCMap(hex, cmap, twoByteHint);
-                cur = gt + 1;
+            if (c == '<') {
+                if (cur + 1 < et && content[cur + 1] == '<') {
+                    // Skip PDF dictionary << ... >> (e.g. Tagged PDF marked content /P <</MCID 0>> BDC)
+                    cur += 2;
+                    int dictDepth = 1;
+                    while (cur < et && dictDepth > 0) {
+                        if (content[cur] == '(') {
+                            decodePdfLiteralString(content, cur);
+                        } else if (content[cur] == '<' && cur + 1 < et && content[cur + 1] == '<') {
+                            ++dictDepth;
+                            cur += 2;
+                        } else if (content[cur] == '>' && cur + 1 < et && content[cur + 1] == '>') {
+                            --dictDepth;
+                            cur += 2;
+                        } else {
+                            ++cur;
+                        }
+                    }
+                    continue;
+                }
+                if (cur + 1 < et) {
+                    size_t gt = content.find('>', cur + 1);
+                    if (gt == std::string::npos || gt > et) break;
+                    std::string hex = content.substr(cur + 1, gt - cur - 1);
+                    lastString = decodePdfHexWithCMap(hex, cmap, twoByteHint);
+                    cur = gt + 1;
+                    continue;
+                }
+                ++cur;
                 continue;
             }
             if (c == '[') {
@@ -1330,7 +1354,8 @@ std::string extractTextFromPdfContentStream(const std::string &content, const CM
             if (c == '/') {
                 ++cur;
                 while (cur < et && !std::isspace(static_cast<unsigned char>(content[cur])) &&
-                       content[cur] != '/' && content[cur] != '[' && content[cur] != '(' && content[cur] != '<') {
+                       content[cur] != '/' && content[cur] != '[' && content[cur] != '(' && content[cur] != '<' &&
+                       content[cur] != ']' && content[cur] != '>') {
                     ++cur;
                 }
                 continue;
@@ -1340,6 +1365,10 @@ std::string extractTextFromPdfContentStream(const std::string &content, const CM
             while (cur < et && !std::isspace(static_cast<unsigned char>(content[cur])) &&
                    content[cur] != '(' && content[cur] != '<' && content[cur] != '[' && content[cur] != '/') {
                 ++cur;
+            }
+            if (cur == opStart) {
+                ++cur;
+                continue;
             }
             std::string op = content.substr(opStart, cur - opStart);
             if (op == "Tf") {
@@ -1403,22 +1432,55 @@ std::string extractTextFromPdfContentStream(const std::string &content, const CM
     return normalizePdfParagraphs(out);
 }
 
-std::string extractPdfInfoField(const std::string &rawPdf, const std::string &fieldKey) {
+std::string extractPdfInfoField(std::string_view rawPdf, std::string_view fieldKey) {
     size_t pos = 0;
-    while ((pos = rawPdf.find(fieldKey, pos)) != std::string::npos) {
+    while ((pos = rawPdf.find(fieldKey, pos)) != std::string_view::npos) {
         size_t p = pos + fieldKey.size();
         while (p < rawPdf.size() && std::isspace(static_cast<unsigned char>(rawPdf[p]))) ++p;
         if (p < rawPdf.size() && rawPdf[p] == '(') {
-            std::string val = trimWhitespace(decodePdfLiteralString(rawPdf, p));
+            size_t sliceLen = std::min<size_t>(1024, rawPdf.size() - p);
+            std::string slice(rawPdf.substr(p, sliceLen));
+            size_t localPos = 0;
+            std::string val = trimWhitespace(decodePdfLiteralString(slice, localPos));
             if (!val.empty()) return val;
         } else if (p < rawPdf.size() && rawPdf[p] == '<' && p + 1 < rawPdf.size() && rawPdf[p + 1] != '<') {
             size_t gt = rawPdf.find('>', p + 1);
-            if (gt != std::string::npos && gt - p < 512) {
-                std::string val = trimWhitespace(hexToUtf16OrUtf8(rawPdf.substr(p + 1, gt - p - 1)));
+            if (gt != std::string_view::npos && gt - p < 512) {
+                std::string val = trimWhitespace(hexToUtf16OrUtf8(std::string(rawPdf.substr(p + 1, gt - p - 1))));
                 if (!val.empty()) return val;
             }
         }
         pos += fieldKey.size();
+    }
+    return {};
+}
+
+// Finds the outermost << ... >> stream dictionary immediately preceding `streamPos`
+// so nested sub-dictionaries (like /DecodeParms << ... >>) never hide /Subtype /Image or /FlateDecode.
+std::string_view findPrecedingPdfDict(std::string_view raw, size_t streamPos) {
+    size_t limit = (streamPos > 4096) ? (streamPos - 4096) : 0;
+    size_t closePos = raw.rfind(">>", streamPos);
+    if (closePos == std::string_view::npos || closePos < limit) {
+        return {};
+    }
+    int depth = 0;
+    size_t i = closePos + 2;
+    while (i > limit) {
+        --i;
+        if (i > limit && raw[i] == '>' && raw[i - 1] == '>') {
+            ++depth;
+            --i;
+        } else if (i > limit && raw[i] == '<' && raw[i - 1] == '<') {
+            --depth;
+            --i;
+            if (depth <= 0) {
+                return raw.substr(i, streamPos - i);
+            }
+        }
+    }
+    size_t fallback = raw.rfind("<<", streamPos);
+    if (fallback != std::string_view::npos && fallback >= limit) {
+        return raw.substr(fallback, streamPos - fallback);
     }
     return {};
 }
@@ -1428,7 +1490,7 @@ ParsedBook parsePdf(const uint8_t *data, size_t size, const std::string &fallbac
     result.detectedFormat = "pdf";
     result.title = fallbackTitle;
 
-    std::string raw(reinterpret_cast<const char *>(data), size);
+    std::string_view raw(reinterpret_cast<const char *>(data), size);
 
     std::string metaTitle = extractPdfInfoField(raw, "/Title");
     std::string metaAuthor = extractPdfInfoField(raw, "/Author");
@@ -1436,15 +1498,21 @@ ParsedBook parsePdf(const uint8_t *data, size_t size, const std::string &fallbac
     if (!metaAuthor.empty()) result.author = sanitizeUtf8(metaAuthor);
 
     struct PdfStream {
-        std::string dict;
         std::string decoded;
     };
     std::vector<PdfStream> streams;
     CMapTable globalCMap;
     bool hasTwoByteCodes = false;
 
+    constexpr size_t kMaxTotalDecodedBytes = 24 * 1024 * 1024;
+    constexpr size_t kMaxTextStreams = 3000;
+    size_t totalDecodedBytes = 0;
+
     size_t pos = 0;
-    while ((pos = raw.find("stream", pos)) != std::string::npos) {
+    while ((pos = raw.find("stream", pos)) != std::string_view::npos) {
+        if (streams.size() >= kMaxTextStreams || totalDecodedBytes >= kMaxTotalDecodedBytes) {
+            break;
+        }
         // Make sure this is the PDF keyword "stream" followed by \r\n or \n
         if (pos > 0 && std::isalnum(static_cast<unsigned char>(raw[pos - 1]))) {
             pos += 6;
@@ -1459,32 +1527,39 @@ ParsedBook parsePdf(const uint8_t *data, size_t size, const std::string &fallbac
         ++dataStart;
 
         size_t endStream = raw.find("endstream", dataStart);
-        if (endStream == std::string::npos) break;
+        if (endStream == std::string_view::npos) break;
 
         size_t dataEnd = endStream;
         while (dataEnd > dataStart && (raw[dataEnd - 1] == '\n' || raw[dataEnd - 1] == '\r')) {
             --dataEnd;
         }
 
-        // Locate preceding dictionary << ... >>
-        size_t dictSearchStart = (pos > 2048) ? (pos - 2048) : 0;
-        size_t dictStart = raw.rfind("<<", pos);
-        std::string dict;
-        if (dictStart != std::string::npos && dictStart >= dictSearchStart) {
-            dict = raw.substr(dictStart, pos - dictStart);
-        }
+        // Locate full preceding outer dictionary << ... >>
+        std::string_view dict = findPrecedingPdfDict(raw, pos);
 
-        // Skip embedded images and font binaries to avoid wasting CPU/memory
-        bool isImage = dict.find("/Subtype /Image") != std::string::npos ||
-                       dict.find("/Subtype/Image") != std::string::npos;
-        bool isFontBin = dict.find("/Length1") != std::string::npos ||
-                         dict.find("/Subtype /Type1C") != std::string::npos ||
-                         dict.find("/Subtype/Type1C") != std::string::npos ||
-                         dict.find("/Subtype /CIDFontType0C") != std::string::npos;
+        // Skip embedded images, font binaries, object streams, cross-reference streams, and XMP XML
+        bool isImage = dict.find("/Subtype /Image") != std::string_view::npos ||
+                       dict.find("/Subtype/Image") != std::string_view::npos ||
+                       dict.find("/DCTDecode") != std::string_view::npos ||
+                       dict.find("/JPXDecode") != std::string_view::npos ||
+                       dict.find("/CCITTFaxDecode") != std::string_view::npos ||
+                       dict.find("/JBIG2Decode") != std::string_view::npos;
+        bool isFontBin = dict.find("/Length1") != std::string_view::npos ||
+                         dict.find("/Subtype /Type1C") != std::string_view::npos ||
+                         dict.find("/Subtype/Type1C") != std::string_view::npos ||
+                         dict.find("/Subtype /CIDFontType0C") != std::string_view::npos ||
+                         dict.find("/Subtype/CIDFontType0C") != std::string_view::npos ||
+                         dict.find("/Subtype /OpenType") != std::string_view::npos;
+        bool isStructuralBin = dict.find("/Type /ObjStm") != std::string_view::npos ||
+                               dict.find("/Type/ObjStm") != std::string_view::npos ||
+                               dict.find("/Type /XRef") != std::string_view::npos ||
+                               dict.find("/Type/XRef") != std::string_view::npos ||
+                               dict.find("/Subtype /XML") != std::string_view::npos ||
+                               dict.find("/Subtype/XML") != std::string_view::npos;
 
-        if (!isImage && !isFontBin && dataEnd > dataStart) {
-            bool isFlate = dict.find("/FlateDecode") != std::string::npos ||
-                           dict.find("/Fl ") != std::string::npos;
+        if (!isImage && !isFontBin && !isStructuralBin && dataEnd > dataStart && (dataEnd - dataStart) <= 8 * 1024 * 1024) {
+            bool isFlate = dict.find("/FlateDecode") != std::string_view::npos ||
+                           dict.find("/Fl ") != std::string_view::npos;
             std::string decoded;
             if (isFlate) {
                 std::vector<uint8_t> inflated;
@@ -1492,7 +1567,7 @@ ParsedBook parsePdf(const uint8_t *data, size_t size, const std::string &fallbac
                     inflateBuffer(data + dataStart, dataEnd - dataStart, -MAX_WBITS, inflated)) {
                     decoded.assign(reinterpret_cast<const char *>(inflated.data()), inflated.size());
                 }
-            } else if (dict.find("/Filter") == std::string::npos) {
+            } else if (dict.find("/Filter") == std::string_view::npos) {
                 decoded.assign(reinterpret_cast<const char *>(data + dataStart), dataEnd - dataStart);
             }
 
@@ -1504,7 +1579,8 @@ ParsedBook parsePdf(const uint8_t *data, size_t size, const std::string &fallbac
                            (decoded.find("Tj") != std::string::npos ||
                             decoded.find("TJ") != std::string::npos ||
                             decoded.find('\'') != std::string::npos)) {
-                    streams.push_back(PdfStream{dict, std::move(decoded)});
+                    totalDecodedBytes += decoded.size();
+                    streams.push_back(PdfStream{std::move(decoded)});
                 }
             }
         }
@@ -1543,8 +1619,8 @@ std::string EbookParser::detectFormat(
 ) {
     // 1. Magic byte detection (most reliable, works even for opaque Android content:// URIs)
     if (data && size >= 5) {
-        // PDF header can appear within first 1024 bytes
-        size_t pdfProbe = std::min<size_t>(size, 1024);
+        // PDF header can appear within first 4096 bytes
+        size_t pdfProbe = std::min<size_t>(size, 4096);
         for (size_t i = 0; i + 5 <= pdfProbe; ++i) {
             if (std::memcmp(data + i, "%PDF-", 5) == 0) {
                 return "pdf";

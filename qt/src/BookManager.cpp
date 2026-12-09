@@ -114,7 +114,7 @@ QString BookManager::generatePdfCoverThumbnail(const QString &bookId, const QStr
     if (bookId.isEmpty() || pdfPath.isEmpty() || !PdfRenderProvider::isSupported()) {
         return {};
     }
-    const QImage pageImg = PdfRenderProvider::renderPage(pdfPath, 0, 480);
+    const QImage pageImg = PdfRenderProvider::renderPage(pdfPath, 0, 640);
     if (pageImg.isNull()) {
         return {};
     }
@@ -142,7 +142,7 @@ QString BookManager::resolveCoverUrl(const BookItem &book) const {
         return QUrl::fromLocalFile(book.coverPath).toString();
     }
     if (book.format == QStringLiteral("pdf") && PdfRenderProvider::isSupported() && !book.storedPath.isEmpty()) {
-        return QStringLiteral("image://pdfpage/0/480/") + QString::fromUtf8(QUrl::toPercentEncoding(book.storedPath));
+        return QStringLiteral("image://pdfpage/0/640/") + QString::fromUtf8(QUrl::toPercentEncoding(book.storedPath));
     }
     return {};
 }
@@ -451,56 +451,72 @@ bool BookManager::importBook(const QUrl &sourceUrl) {
         1
     };
 
-    // Parse real title, author, and readable text pages immediately
-    QFile verifyFile(finalPath);
-    if (verifyFile.open(QIODevice::ReadOnly)) {
-        const QByteArray fullRaw = verifyFile.read(128ll * 1024ll * 1024ll);
-        verifyFile.close();
-        const pustak::ParsedBook parsed = pustak::EbookParser::parseBytes(
-            reinterpret_cast<const uint8_t *>(fullRaw.constData()),
-            static_cast<size_t>(fullRaw.size()),
-            normalizedFormat.toStdString(),
-            cleanTitle.toStdString()
-        );
-
-        if (!parsed.title.empty()) {
-            const QString parsedTitle = QString::fromUtf8(parsed.title.data(), static_cast<qsizetype>(parsed.title.size())).trimmed();
-            if (!parsedTitle.isEmpty()) {
-                item.title = parsedTitle;
-                item.coverAccent = pickCoverAccent(parsedTitle);
-            }
-        }
-        if (!parsed.author.empty()) {
-            const QString parsedAuthor = QString::fromUtf8(parsed.author.data(), static_cast<qsizetype>(parsed.author.size())).trimmed();
-            if (!parsedAuthor.isEmpty()) {
-                item.author = parsedAuthor;
-            }
-        }
-
-        QStringList pages;
-        pages.reserve(static_cast<qsizetype>(parsed.pages.size()));
-        for (const auto &pg : parsed.pages) {
-            const QString qPage = QString::fromUtf8(pg.data(), static_cast<qsizetype>(pg.size())).trimmed();
-            if (!qPage.isEmpty()) pages.append(qPage);
-        }
-        if (pages.isEmpty()) {
-            const QString err = parsed.errorMessage.empty()
-                ? QStringLiteral("No readable text could be extracted from this book.")
-                : QString::fromUtf8(parsed.errorMessage.data(), static_cast<qsizetype>(parsed.errorMessage.size()));
-            pages.append(QStringLiteral("%1\n\n%2").arg(item.title, err));
-        }
-        item.totalPages = pages.size();
-        m_pageCache.insert(item.id, pages);
-    }
-
+    bool handledByNativePdf = false;
     if (normalizedFormat == QStringLiteral("pdf") && PdfRenderProvider::isSupported()) {
         const int directPages = PdfRenderProvider::pageCount(finalPath);
         if (directPages > 0) {
             item.totalPages = directPages;
+            QString pdfMetaTitle;
+            QString pdfMetaAuthor;
+            PdfRenderProvider::readMetadata(finalPath, &pdfMetaTitle, &pdfMetaAuthor);
+            if (!pdfMetaTitle.isEmpty()) {
+                item.title = pdfMetaTitle;
+                item.coverAccent = pickCoverAccent(pdfMetaTitle);
+            }
+            if (!pdfMetaAuthor.isEmpty()) {
+                item.author = pdfMetaAuthor;
+            }
+            const QString thumbPath = generatePdfCoverThumbnail(item.id, finalPath);
+            if (!thumbPath.isEmpty()) {
+                item.coverPath = thumbPath;
+            }
+            handledByNativePdf = true;
         }
-        const QString thumbPath = generatePdfCoverThumbnail(item.id, finalPath);
-        if (!thumbPath.isEmpty()) {
-            item.coverPath = thumbPath;
+    }
+
+    // Parse real title, author, and readable text pages immediately for EPUB/MOBI
+    // (or as fallback if a PDF could not be opened by the native renderer).
+    // For native-rendered PDFs, text extraction stays lazy in loadBookPages() so import is instant.
+    if (!handledByNativePdf) {
+        QFile verifyFile(finalPath);
+        if (verifyFile.open(QIODevice::ReadOnly)) {
+            const QByteArray fullRaw = verifyFile.read(128ll * 1024ll * 1024ll);
+            verifyFile.close();
+            const pustak::ParsedBook parsed = pustak::EbookParser::parseBytes(
+                reinterpret_cast<const uint8_t *>(fullRaw.constData()),
+                static_cast<size_t>(fullRaw.size()),
+                normalizedFormat.toStdString(),
+                cleanTitle.toStdString()
+            );
+
+            if (!parsed.title.empty()) {
+                const QString parsedTitle = QString::fromUtf8(parsed.title.data(), static_cast<qsizetype>(parsed.title.size())).trimmed();
+                if (!parsedTitle.isEmpty()) {
+                    item.title = parsedTitle;
+                    item.coverAccent = pickCoverAccent(parsedTitle);
+                }
+            }
+            if (!parsed.author.empty()) {
+                const QString parsedAuthor = QString::fromUtf8(parsed.author.data(), static_cast<qsizetype>(parsed.author.size())).trimmed();
+                if (!parsedAuthor.isEmpty()) {
+                    item.author = parsedAuthor;
+                }
+            }
+
+            QStringList pages;
+            pages.reserve(static_cast<qsizetype>(parsed.pages.size()));
+            for (const auto &pg : parsed.pages) {
+                const QString qPage = QString::fromUtf8(pg.data(), static_cast<qsizetype>(pg.size())).trimmed();
+                if (!qPage.isEmpty()) pages.append(qPage);
+            }
+            if (pages.isEmpty()) {
+                const QString err = parsed.errorMessage.empty()
+                    ? QStringLiteral("No readable text could be extracted from this book.")
+                    : QString::fromUtf8(parsed.errorMessage.data(), static_cast<qsizetype>(parsed.errorMessage.size()));
+                pages.append(QStringLiteral("%1\n\n%2").arg(item.title, err));
+            }
+            item.totalPages = pages.size();
+            m_pageCache.insert(item.id, pages);
         }
     }
 

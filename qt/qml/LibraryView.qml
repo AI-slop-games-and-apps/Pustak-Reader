@@ -595,12 +595,15 @@ Item {
                 }
 
                 Rectangle {
+                    id: cardContainer
+                    readonly property real cardRadius: Math.min(
+                        bookGrid.ultraCompact ? 14 : 22,
+                        Math.max(0, Math.min(width, height) / 2)
+                    )
                     anchors.fill: parent
                     anchors.margins: bookGrid.ultraCompact ? 4 : 7
-                    radius: bookGrid.ultraCompact ? 14 : 22
+                    radius: cardRadius
                     color: libraryRoot.theme.surfaceLow
-                    border.width: 1
-                    border.color: libraryRoot.theme.outlineVariant
                     clip: true
 
                     // Clicking anywhere on the book card opens and resumes from the last saved page
@@ -612,28 +615,22 @@ Item {
 
                     ColumnLayout {
                         anchors.fill: parent
-                        anchors.margins: bookGrid.ultraCompact ? 6 : (bookGrid.compactCard ? 10 : 14)
-                        spacing: bookGrid.ultraCompact ? 5 : 10
+                        spacing: 0
 
-                        // Book Cover Poster (shows PDF first-page preview image clipped strictly inside the rounded frame)
+                        // Full-bleed Book Cover Preview (fits directly inside the outer card frame)
                         Rectangle {
-                            id: coverFrame
+                            id: coverArea
                             readonly property bool coverReady: coverPreviewImage.status === Image.Ready
                                 && String(model.coverUrl || "").length > 0
-                            readonly property real frameRadius: Math.min(
-                                bookGrid.ultraCompact ? 10 : 16,
-                                Math.max(0, Math.min(width, height) / 2)
-                            )
                             Layout.fillWidth: true
                             Layout.fillHeight: true
-                            radius: frameRadius
                             color: coverReady ? "#ffffff" : model.coverAccent
                             clip: true
 
                             Image {
                                 id: coverPreviewImage
                                 anchors.fill: parent
-                                visible: coverFrame.coverReady
+                                visible: coverArea.coverReady
                                 source: model.coverUrl || ""
                                 fillMode: Image.PreserveAspectCrop
                                 verticalAlignment: Image.AlignTop
@@ -645,7 +642,7 @@ Item {
 
                             // Subtle spine strip on left (fallback poster only)
                             Rectangle {
-                                visible: !coverFrame.coverReady
+                                visible: !coverArea.coverReady
                                 width: bookGrid.ultraCompact ? 6 : 12
                                 anchors.top: parent.top
                                 anchors.bottom: parent.bottom
@@ -655,7 +652,7 @@ Item {
                             }
 
                             ColumnLayout {
-                                visible: !coverFrame.coverReady
+                                visible: !coverArea.coverReady
                                 anchors.fill: parent
                                 anchors.margins: bookGrid.ultraCompact ? 8 : 16
                                 spacing: 6
@@ -693,32 +690,21 @@ Item {
                                 }
                             }
 
-                            // Pure-QtQuick rounded corner clip mask (inner cutout radius = 2*R - R = R)
-                            // so the preview image and spine strip never bleed past coverFrame's rounded corners
+                            // Subtle hairline separating full-bleed PDF preview from card footer
                             Rectangle {
-                                visible: coverFrame.frameRadius > 0
-                                anchors.fill: parent
-                                anchors.margins: -coverFrame.frameRadius
-                                radius: coverFrame.frameRadius * 2
-                                color: "transparent"
-                                border.width: coverFrame.frameRadius
-                                border.color: libraryRoot.theme.surfaceLow
+                                visible: coverArea.coverReady
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.bottom: parent.bottom
+                                height: 1
+                                color: libraryRoot.theme.outlineVariant
+                                opacity: 0.45
                                 z: 2
-                            }
-
-                            // Crisp rounded outline border rendered above the clipped preview image
-                            Rectangle {
-                                anchors.fill: parent
-                                radius: coverFrame.frameRadius
-                                color: "transparent"
-                                border.width: coverFrame.coverReady ? 1 : 0
-                                border.color: libraryRoot.theme.outlineVariant
-                                z: 3
                             }
 
                             MouseArea {
                                 anchors.fill: parent
-                                z: 4
+                                z: 3
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: cardWrapper.openThisBook()
                             }
@@ -727,6 +713,7 @@ Item {
                         // Metadata & Actions below cover
                         ColumnLayout {
                             Layout.fillWidth: true
+                            Layout.margins: bookGrid.ultraCompact ? 6 : (bookGrid.compactCard ? 10 : 14)
                             spacing: bookGrid.ultraCompact ? 2 : 6
 
                             Text {
@@ -835,6 +822,29 @@ Item {
                                 }
                             }
                         }
+                    }
+
+                    // Pure-QtQuick rounded corner clip mask on the outer card frame (inner cutout = 2*R - R = R)
+                    // so the expanded full-bleed cover image is cleanly clipped to the outer rounded corners
+                    Rectangle {
+                        visible: cardContainer.cardRadius > 0
+                        anchors.fill: parent
+                        anchors.margins: -cardContainer.cardRadius
+                        radius: cardContainer.cardRadius * 2
+                        color: "transparent"
+                        border.width: cardContainer.cardRadius
+                        border.color: libraryRoot.theme.surface
+                        z: 5
+                    }
+
+                    // Crisp outer card outline rendered above the full-bleed cover and corner mask
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: cardContainer.cardRadius
+                        color: "transparent"
+                        border.width: 1
+                        border.color: libraryRoot.theme.outlineVariant
+                        z: 6
                     }
                 }
             }

@@ -13,5 +13,6 @@ public:
 
     static bool isSupported();
     static int pageCount(const QString &filePath);
+    static void readMetadata(const QString &filePath, QString *titleOut, QString *authorOut);
     static QImage renderPage(const QString &filePath, int pageIndex, int targetWidth);
 };

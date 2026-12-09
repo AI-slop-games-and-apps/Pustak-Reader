@@ -92,6 +92,22 @@ int PdfRenderProvider::pageCount(const QString &filePath) {
 #endif
 }
 
+void PdfRenderProvider::readMetadata(const QString &filePath, QString *titleOut, QString *authorOut) {
+    if (titleOut) titleOut->clear();
+    if (authorOut) authorOut->clear();
+    if (filePath.isEmpty()) return;
+
+#if defined(PUSTAK_HAS_POPPLER_QT6) && !defined(Q_OS_ANDROID)
+    QMutexLocker lock(&pdfMutex());
+    Poppler::Document *doc = ensurePopplerDocumentLocked(filePath);
+    if (!doc) return;
+    if (titleOut) *titleOut = doc->info(QStringLiteral("Title")).trimmed();
+    if (authorOut) *authorOut = doc->info(QStringLiteral("Author")).trimmed();
+#else
+    Q_UNUSED(filePath);
+#endif
+}
+
 QImage PdfRenderProvider::renderPage(const QString &filePath, int pageIndex, int targetWidth) {
     if (filePath.isEmpty() || pageIndex < 0) return {};
     const int clampedWidth = qBound(240, targetWidth, 2400);
