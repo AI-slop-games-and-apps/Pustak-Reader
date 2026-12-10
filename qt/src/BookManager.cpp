@@ -17,10 +17,12 @@
 #include <QVariantMap>
 #include <QtGlobal>
 #include <QtMath>
+#include <algorithm>
 
 BookManager::BookManager(QObject *parent) : QAbstractListModel(parent) {
     loadIndexMetadata();
     loadHighlights();
+    loadBookmarks();
     rebuildVisibleIndices();
 }
 
@@ -699,6 +701,94 @@ QVariantList BookManager::highlightsForBook(const QString &bookId) const {
     return result;
 }
 
+bool BookManager::toggleBookmark(const QString &bookId, int pageNumber) {
+    if (bookId.isEmpty()) return false;
+    const int safePage = qMax(0, pageNumber);
+    for (int i = 0; i < m_bookmarks.size(); ++i) {
+        if (m_bookmarks[i].bookId == bookId && m_bookmarks[i].pageNumber == safePage) {
+            m_bookmarks.removeAt(i);
+            saveBookmarks();
+            emit bookmarksChanged();
+            return false;
+        }
+    }
+    m_bookmarks.append(BookmarkItem{
+        QUuid::createUuid().toString(QUuid::WithoutBraces),
+        bookId,
+        safePage,
+        QString(),
+        QDateTime::currentDateTimeUtc().toString(Qt::ISODate)
+    });
+    std::sort(m_bookmarks.begin(), m_bookmarks.end(), [](const BookmarkItem &a, const BookmarkItem &b) {
+        if (a.bookId != b.bookId) return a.bookId < b.bookId;
+        return a.pageNumber < b.pageNumber;
+    });
+    saveBookmarks();
+    emit bookmarksChanged();
+    return true;
+}
+
+bool BookManager::isPageBookmarked(const QString &bookId, int pageNumber) const {
+    if (bookId.isEmpty()) return false;
+    for (const auto &b : m_bookmarks) {
+        if (b.bookId == bookId && b.pageNumber == pageNumber) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void BookManager::updateBookmarkLabel(const QString &bookmarkId, const QString &label) {
+    if (bookmarkId.isEmpty()) return;
+    const QString cleaned = label.trimmed().left(120);
+    for (int i = 0; i < m_bookmarks.size(); ++i) {
+        if (m_bookmarks[i].id == bookmarkId) {
+            if (m_bookmarks[i].label != cleaned) {
+                m_bookmarks[i].label = cleaned;
+                saveBookmarks();
+                emit bookmarksChanged();
+            }
+            return;
+        }
+    }
+}
+
+void BookManager::removeBookmark(const QString &bookmarkId) {
+    for (int i = 0; i < m_bookmarks.size(); ++i) {
+        if (m_bookmarks[i].id == bookmarkId) {
+            m_bookmarks.removeAt(i);
+            saveBookmarks();
+            emit bookmarksChanged();
+            return;
+        }
+    }
+}
+
+QVariantList BookManager::bookmarksForBook(const QString &bookId) const {
+    QVector<BookmarkItem> matched;
+    for (const auto &b : m_bookmarks) {
+        if (b.bookId == bookId) {
+            matched.append(b);
+        }
+    }
+    std::sort(matched.begin(), matched.end(), [](const BookmarkItem &a, const BookmarkItem &b) {
+        return a.pageNumber < b.pageNumber;
+    });
+
+    QVariantList result;
+    result.reserve(matched.size());
+    for (const auto &b : matched) {
+        result.append(QVariantMap{
+            {QStringLiteral("id"), b.id},
+            {QStringLiteral("bookId"), b.bookId},
+            {QStringLiteral("pageNumber"), b.pageNumber},
+            {QStringLiteral("label"), b.label},
+            {QStringLiteral("createdAt"), b.createdAt}
+        });
+    }
+    return result;
+}
+
 void BookManager::saveIndexMetadata() const {
     const QString metaPath =
         QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation) + QStringLiteral("/library.json");
@@ -792,6 +882,48 @@ void BookManager::loadHighlights() {
             obj[QStringLiteral("pageNumber")].toInt(),
             obj[QStringLiteral("excerpt")].toString(),
             obj[QStringLiteral("color")].toString(QStringLiteral("amber")),
+            obj[QStringLiteral("createdAt")].toString()
+        });
+    }
+}
+
+void BookManager::saveBookmarks() const {
+    const QString path =
+        QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation) + QStringLiteral("/bookmarks.json");
+    QDir().mkpath(QFileInfo(path).absolutePath());
+
+    QJsonArray arr;
+    for (const auto &b : m_bookmarks) {
+        arr.append(QJsonObject{
+            {QStringLiteral("id"), b.id},
+            {QStringLiteral("bookId"), b.bookId},
+            {QStringLiteral("pageNumber"), b.pageNumber},
+            {QStringLiteral("label"), b.label},
+            {QStringLiteral("createdAt"), b.createdAt}
+        });
+    }
+
+    QFile file(path);
+    if (file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        file.write(QJsonDocument(arr).toJson());
+        file.flush();
+    }
+}
+
+void BookManager::loadBookmarks() {
+    const QString path =
+        QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation) + QStringLiteral("/bookmarks.json");
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) return;
+
+    const auto arr = QJsonDocument::fromJson(file.readAll()).array();
+    for (const auto &v : arr) {
+        const auto obj = v.toObject();
+        m_bookmarks.append(BookmarkItem{
+            obj[QStringLiteral("id")].toString(),
+            obj[QStringLiteral("bookId")].toString(),
+            obj[QStringLiteral("pageNumber")].toInt(),
+            obj[QStringLiteral("label")].toString(),
             obj[QStringLiteral("createdAt")].toString()
         });
     }

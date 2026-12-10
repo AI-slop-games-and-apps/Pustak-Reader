@@ -67,6 +67,14 @@ export interface Highlight {
   createdAt: string;
 }
 
+export interface Bookmark {
+  id: string;
+  bookId: string;
+  pageNumber: number; // 0-indexed
+  label: string;
+  createdAt: string;
+}
+
 export interface NoteFile {
   id: string;
   bookId: string;

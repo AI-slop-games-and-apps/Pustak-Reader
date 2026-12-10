@@ -224,6 +224,42 @@ Canvas {
             ctx.moveTo(12.0, 15.8)
             ctx.lineTo(12.0, 17.7)
             ctx.stroke()
+        } else if (name === "bookmark" || name === "bookmarkFilled") {
+            ctx.beginPath()
+            ctx.moveTo(7.2, 4.0)
+            ctx.lineTo(16.8, 4.0)
+            ctx.quadraticCurveTo(18.0, 4.0, 18.0, 5.2)
+            ctx.lineTo(18.0, 20.0)
+            ctx.lineTo(12.0, 16.0)
+            ctx.lineTo(6.0, 20.0)
+            ctx.lineTo(6.0, 5.2)
+            ctx.quadraticCurveTo(6.0, 4.0, 7.2, 4.0)
+            ctx.closePath()
+            if (name === "bookmarkFilled") {
+                ctx.fill()
+            }
+            ctx.stroke()
+        } else if (name === "edit") {
+            ctx.beginPath()
+            ctx.moveTo(4.5, 19.5)
+            ctx.lineTo(8.2, 18.6)
+            ctx.lineTo(18.8, 8.0)
+            ctx.quadraticCurveTo(19.6, 7.2, 18.8, 6.4)
+            ctx.lineTo(17.6, 5.2)
+            ctx.quadraticCurveTo(16.8, 4.4, 16.0, 5.2)
+            ctx.lineTo(5.4, 15.8)
+            ctx.closePath()
+            ctx.stroke()
+            ctx.beginPath()
+            ctx.moveTo(14.0, 7.2)
+            ctx.lineTo(16.8, 10.0)
+            ctx.stroke()
+        } else if (name === "check") {
+            ctx.beginPath()
+            ctx.moveTo(5.0, 12.5)
+            ctx.lineTo(9.8, 17.2)
+            ctx.lineTo(19.0, 7.2)
+            ctx.stroke()
         }
         ctx.restore()
     }

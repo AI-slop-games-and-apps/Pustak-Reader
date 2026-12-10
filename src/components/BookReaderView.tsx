@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  Bookmark as BookmarkIcon,
   BookOpen,
   ChevronLeft,
   ChevronRight,
@@ -23,6 +24,7 @@ import {
   X,
   ZoomIn,
 } from 'lucide-react';
+import { BookmarksPopover } from './BookmarksPopover';
 import { DirectPdfViewport } from './DirectPdfViewport';
 import { searchBookPages } from '../lib/bookSearch';
 import {
@@ -53,6 +55,7 @@ import {
   type SwipeDirection,
 } from '../lib/swipePhysics';
 import type {
+  Bookmark,
   BookPage,
   BookRecord,
   Highlight,
@@ -70,6 +73,7 @@ interface BookReaderViewProps {
   allBooks: BookRecord[];
   settings: ReaderSettings;
   highlights: Highlight[];
+  bookmarks: Bookmark[];
   notes: NoteFile[];
   onBackToLibrary: () => void;
   onPageChange: (nextPage: number) => void;
@@ -82,6 +86,9 @@ interface BookReaderViewProps {
     color: HighlightColor
   ) => void;
   onRemoveHighlight: (highlightId: string) => void;
+  onToggleBookmark: (pageNumber: number) => void;
+  onUpdateBookmarkLabel: (bookmarkId: string, label: string) => void;
+  onDeleteBookmark: (bookmarkId: string) => void;
   onCreateNote: (pageNumber: number, content: string, quote?: string) => void;
   onDeleteNote: (noteId: string) => void;
 }
@@ -173,12 +180,16 @@ export function BookReaderView({
   allBooks,
   settings,
   highlights,
+  bookmarks,
   notes,
   onBackToLibrary,
   onPageChange,
   onUpdateSettings,
   onAddHighlight,
   onRemoveHighlight,
+  onToggleBookmark,
+  onUpdateBookmarkLabel,
+  onDeleteBookmark,
   onCreateNote,
   onDeleteNote,
 }: BookReaderViewProps) {
@@ -202,6 +213,7 @@ export function BookReaderView({
   const [showBrightnessPopover, setShowBrightnessPopover] = useState(false);
   const [showZoomPopover, setShowZoomPopover] = useState(false);
   const [showSearchMenu, setShowSearchMenu] = useState(false);
+  const [showBookmarksPopover, setShowBookmarksPopover] = useState(false);
   const [searchInput, setSearchInput] = useState('');
   const [submittedQuery, setSubmittedQuery] = useState('');
   const [activeMatchIdx, setActiveMatchIdx] = useState(0);
@@ -218,6 +230,10 @@ export function BookReaderView({
   const searchMenuInputRef = useRef<HTMLInputElement | null>(null);
   const searchMenuRef = useRef<HTMLDivElement | null>(null);
   const searchHeaderRef = useRef<HTMLDivElement | null>(null);
+  const bookmarksPopoverRef = useRef<HTMLDivElement | null>(null);
+  const bookmarkButtonRef = useRef<HTMLButtonElement | null>(null);
+  const bookmarkLongPressTimerRef = useRef<number | null>(null);
+  const bookmarkLongPressedRef = useRef(false);
   const navLongPressTimerRef = useRef<number | null>(null);
   const navLongPressedRef = useRef(false);
   const stageContainerRef = useRef<HTMLDivElement | null>(null);
@@ -405,6 +421,7 @@ export function BookReaderView({
         setShowBrightnessPopover(false);
         setShowZoomPopover(false);
         setShowSearchMenu(false);
+        setShowBookmarksPopover(false);
         return;
       }
       const tag = (e.target as HTMLElement | null)?.tagName;
@@ -435,11 +452,28 @@ export function BookReaderView({
     return () => document.removeEventListener('pointerdown', onPointerDownOutside);
   }, [showSearchMenu]);
 
-  // Clear pending nav long-press timer on unmount
+  // Close bookmarks popover when clicking outside of it and the header bookmark button
+  useEffect(() => {
+    if (!showBookmarksPopover) return;
+    const onPointerDownOutside = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (!target) return;
+      if (bookmarksPopoverRef.current?.contains(target)) return;
+      if (bookmarkButtonRef.current?.contains(target)) return;
+      setShowBookmarksPopover(false);
+    };
+    document.addEventListener('pointerdown', onPointerDownOutside);
+    return () => document.removeEventListener('pointerdown', onPointerDownOutside);
+  }, [showBookmarksPopover]);
+
+  // Clear pending long-press timers on unmount
   useEffect(() => {
     return () => {
       if (navLongPressTimerRef.current !== null) {
         window.clearTimeout(navLongPressTimerRef.current);
+      }
+      if (bookmarkLongPressTimerRef.current !== null) {
+        window.clearTimeout(bookmarkLongPressTimerRef.current);
       }
     };
   }, []);
@@ -449,11 +483,17 @@ export function BookReaderView({
     [pages, submittedQuery]
   );
 
+  const isCurrentPageBookmarked = useMemo(
+    () => bookmarks.some((b) => b.pageNumber === book.currentPage),
+    [bookmarks, book.currentPage]
+  );
+
   const openSearchMenu = useCallback((focusInput = true) => {
     setShowToc(false);
     setShowNotesDrawer(false);
     setShowBrightnessPopover(false);
     setShowZoomPopover(false);
+    setShowBookmarksPopover(false);
     setShowSearchMenu(true);
     if (focusInput) {
       window.setTimeout(() => {
@@ -461,6 +501,43 @@ export function BookReaderView({
       }, 40);
     }
   }, []);
+
+  const openBookmarksPopover = useCallback(() => {
+    setShowToc(false);
+    setShowNotesDrawer(false);
+    setShowBrightnessPopover(false);
+    setShowZoomPopover(false);
+    setShowSearchMenu(false);
+    setShowBookmarksPopover(true);
+  }, []);
+
+  const startBookmarkLongPress = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    bookmarkLongPressedRef.current = false;
+    if (bookmarkLongPressTimerRef.current !== null) {
+      window.clearTimeout(bookmarkLongPressTimerRef.current);
+    }
+    bookmarkLongPressTimerRef.current = window.setTimeout(() => {
+      bookmarkLongPressTimerRef.current = null;
+      bookmarkLongPressedRef.current = true;
+      openBookmarksPopover();
+    }, 420);
+  };
+
+  const cancelBookmarkLongPress = () => {
+    if (bookmarkLongPressTimerRef.current !== null) {
+      window.clearTimeout(bookmarkLongPressTimerRef.current);
+      bookmarkLongPressTimerRef.current = null;
+    }
+  };
+
+  const handleBookmarkButtonClick = () => {
+    if (bookmarkLongPressedRef.current) {
+      bookmarkLongPressedRef.current = false;
+      return;
+    }
+    onToggleBookmark(book.currentPage);
+  };
 
   const jumpToSearchMatch = useCallback(
     (matchIdx: number, matchesList = searchResults.matches) => {
@@ -618,7 +695,7 @@ export function BookReaderView({
     if (!settings.swipePageTurnEnabled) return;
     // In Direct PDF mode: unlocked = drag to position page; locked = swipe to turn pages with saved framing!
     if (isShowingDirectPdf && !pdfPositionLocked) return;
-    if (showToc || showNotesDrawer || showBrightnessPopover || showZoomPopover || showSearchMenu) return;
+    if (showToc || showNotesDrawer || showBrightnessPopover || showZoomPopover || showSearchMenu || showBookmarksPopover) return;
     if (swipeState.phase === 'settling') return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
 
@@ -1253,9 +1330,67 @@ export function BookReaderView({
                 <Search className="h-5 w-5" aria-hidden="true" />
               </button>
             </div>
+
+            {/* Bookmark Control right next to Search: click toggles page bookmark, long-press opens floating bookmarks list */}
+            <button
+              ref={bookmarkButtonRef}
+              type="button"
+              data-testid="reader-bookmark-button"
+              onPointerDown={startBookmarkLongPress}
+              onPointerUp={cancelBookmarkLongPress}
+              onPointerLeave={cancelBookmarkLongPress}
+              onPointerCancel={cancelBookmarkLongPress}
+              onContextMenu={(e) => e.preventDefault()}
+              onClick={handleBookmarkButtonClick}
+              aria-pressed={isCurrentPageBookmarked}
+              aria-expanded={showBookmarksPopover}
+              aria-label={
+                isCurrentPageBookmarked
+                  ? 'Remove bookmark on current page (long press for bookmarks list)'
+                  : 'Bookmark current page (long press for bookmarks list)'
+              }
+              title={
+                isCurrentPageBookmarked
+                  ? 'Bookmarked · Click to remove · Long-press for bookmarks'
+                  : 'Click to bookmark page · Long-press for bookmarks'
+              }
+              className={`relative flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-full transition-colors ${
+                showBookmarksPopover
+                  ? 'bg-[var(--m3-secondary-container)] text-[var(--m3-on-secondary-container)]'
+                  : isCurrentPageBookmarked
+                    ? 'bg-[var(--m3-primary-container)] text-[var(--m3-on-primary-container)]'
+                    : 'text-[var(--m3-on-surface-variant)] hover:bg-[var(--m3-surface-high)]'
+              }`}
+            >
+              <BookmarkIcon
+                className={`h-5 w-5 ${isCurrentPageBookmarked ? 'fill-current' : ''}`}
+                aria-hidden="true"
+              />
+            </button>
           </div>
         </div>
       </header>
+
+      {/* Floating Bookmarks Window (opened by long-pressing the bookmark icon) */}
+      {showBookmarksPopover && (
+        <BookmarksPopover
+          bookmarks={bookmarks}
+          currentPage={book.currentPage}
+          popoverRef={bookmarksPopoverRef}
+          onJumpToPage={(pageIndex) => {
+            if (pageIndex !== book.currentPage) {
+              triggerPageChange(
+                pageIndex,
+                pageIndex >= book.currentPage ? 'next' : 'prev'
+              );
+            }
+          }}
+          onToggleCurrentPage={() => onToggleBookmark(book.currentPage)}
+          onUpdateLabel={onUpdateBookmarkLabel}
+          onDeleteBookmark={onDeleteBookmark}
+          onClose={() => setShowBookmarksPopover(false)}
+        />
+      )}
 
       {/* Search & Page Slider Submenu (opened via top Search control or long-pressing Prev/Next) */}
       {showSearchMenu && (
@@ -1264,7 +1399,7 @@ export function BookReaderView({
           role="dialog"
           aria-label="Search book and page slider"
           data-testid="reader-search-submenu"
-          className="fixed top-[60px] right-3 sm:right-6 z-40 w-[min(calc(100vw-24px),360px)] rounded-3xl border border-[var(--m3-outline-variant)] bg-[var(--m3-surface)] p-4 shadow-2xl space-y-3.5"
+          className="fixed top-[60px] left-3 right-3 sm:left-auto sm:right-6 sm:w-[360px] z-40 rounded-3xl border border-[var(--m3-outline-variant)] bg-[var(--m3-surface)] p-4 shadow-2xl space-y-3.5"
         >
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold tracking-wide text-[var(--m3-on-surface)]">

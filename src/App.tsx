@@ -7,6 +7,12 @@ import { TopAppBar } from './components/TopAppBar';
 import { INITIAL_SAMPLE_NOTES, SAMPLE_BOOKS } from './data/demoBooks';
 import { loadBookFromFile } from './lib/bookLoader';
 import {
+  getBookmarksForBook,
+  removeBookmark,
+  togglePageBookmark,
+  updateBookmarkLabel,
+} from './lib/bookmarks';
+import {
   buildNoteFilePath,
   DEFAULT_READER_SETTINGS,
   normalizeMobileBooksPerRow,
@@ -15,6 +21,7 @@ import {
 import { syncSystemPaletteOnRoot } from './lib/systemPalette';
 import type {
   AppSection,
+  Bookmark,
   BookPage,
   BookRecord,
   Highlight,
@@ -27,6 +34,7 @@ const STORAGE_KEYS = {
   settings: 'folio_reader_settings_v1',
   libraryMeta: 'folio_reader_library_meta_v1',
   highlights: 'folio_reader_highlights_v1',
+  bookmarks: 'folio_reader_bookmarks_v1',
   notes: 'folio_reader_notes_v1',
 };
 
@@ -85,6 +93,10 @@ export default function App() {
 
   const [highlights, setHighlights] = useState<Highlight[]>(() =>
     readStorage<Highlight[]>(STORAGE_KEYS.highlights, [])
+  );
+
+  const [bookmarks, setBookmarks] = useState<Bookmark[]>(() =>
+    readStorage<Bookmark[]>(STORAGE_KEYS.bookmarks, [])
   );
 
   const [notes, setNotes] = useState<NoteFile[]>(() =>
@@ -161,6 +173,14 @@ export default function App() {
       // Ignore quota errors
     }
   }, [highlights]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.bookmarks, JSON.stringify(bookmarks));
+    } catch {
+      // Ignore quota errors
+    }
+  }, [bookmarks]);
 
   useEffect(() => {
     try {
@@ -283,6 +303,18 @@ export default function App() {
     setHighlights((prev) => prev.filter((h) => h.id !== highlightId));
   };
 
+  const handleToggleBookmark = (bookId: string, pageNumber: number) => {
+    setBookmarks((prev) => togglePageBookmark(prev, bookId, pageNumber).bookmarks);
+  };
+
+  const handleUpdateBookmarkLabel = (bookmarkId: string, label: string) => {
+    setBookmarks((prev) => updateBookmarkLabel(prev, bookmarkId, label));
+  };
+
+  const handleDeleteBookmark = (bookmarkId: string) => {
+    setBookmarks((prev) => removeBookmark(prev, bookmarkId));
+  };
+
   const handleCreateNote = (
     book: BookRecord,
     pageNumber: number,
@@ -325,6 +357,7 @@ export default function App() {
           allBooks={books}
           settings={settings}
           highlights={highlights.filter((h) => h.bookId === activeBook.id)}
+          bookmarks={getBookmarksForBook(bookmarks, activeBook.id)}
           notes={notes.filter((n) => n.bookId === activeBook.id)}
           onBackToLibrary={() => setActiveBookId(null)}
           onPageChange={(page) => handlePageChange(activeBook.id, page)}
@@ -340,6 +373,11 @@ export default function App() {
             )
           }
           onRemoveHighlight={handleRemoveHighlight}
+          onToggleBookmark={(pageNumber) =>
+            handleToggleBookmark(activeBook.id, pageNumber)
+          }
+          onUpdateBookmarkLabel={handleUpdateBookmarkLabel}
+          onDeleteBookmark={handleDeleteBookmark}
           onCreateNote={(pageNumber, content, quote) =>
             handleCreateNote(activeBook, pageNumber, content, quote)
           }

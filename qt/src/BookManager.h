@@ -29,6 +29,14 @@ struct HighlightItem {
     QString createdAt;
 };
 
+struct BookmarkItem {
+    QString id;
+    QString bookId;
+    int pageNumber = 0;
+    QString label;
+    QString createdAt;
+};
+
 class BookManager : public QAbstractListModel {
     Q_OBJECT
     Q_PROPERTY(QString storagePolicyDescription READ storagePolicyDescription CONSTANT)
@@ -77,9 +85,16 @@ public:
     Q_INVOKABLE void removeHighlight(const QString &highlightId);
     Q_INVOKABLE QVariantList highlightsForBook(const QString &bookId) const;
 
+    Q_INVOKABLE bool toggleBookmark(const QString &bookId, int pageNumber);
+    Q_INVOKABLE bool isPageBookmarked(const QString &bookId, int pageNumber) const;
+    Q_INVOKABLE void updateBookmarkLabel(const QString &bookmarkId, const QString &label);
+    Q_INVOKABLE void removeBookmark(const QString &bookmarkId);
+    Q_INVOKABLE QVariantList bookmarksForBook(const QString &bookId) const;
+
 signals:
     void countChanged();
     void highlightsChanged();
+    void bookmarksChanged();
     void undoChanged();
     void importError(const QString &message);
 
@@ -97,6 +112,8 @@ private:
     void loadIndexMetadata();
     void saveHighlights() const;
     void loadHighlights();
+    void saveBookmarks() const;
+    void loadBookmarks();
 
     QVector<BookItem> m_books;
     QVector<int> m_visibleIndices;
@@ -104,6 +121,7 @@ private:
     QString m_filterFormat = QStringLiteral("all");
     QHash<QString, QStringList> m_pageCache;
     QVector<HighlightItem> m_highlights;
+    QVector<BookmarkItem> m_bookmarks;
     BookItem m_lastRemoved;
     bool m_hasUndo = false;
 };

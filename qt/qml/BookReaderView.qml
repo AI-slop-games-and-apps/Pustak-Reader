@@ -47,9 +47,35 @@ Item {
     property var searchMatches: []
     property int activeSearchMatchIndex: 0
     property var cachedSearchPages: []
+    property var bookBookmarks: []
+    property string editingBookmarkId: ""
+    property string editingBookmarkDraft: ""
+
+    readonly property bool isCurrentPageBookmarked: {
+        if (!bookBookmarks || bookBookmarks.length === 0) return false
+        for (var i = 0; i < bookBookmarks.length; i++) {
+            if (Number(bookBookmarks[i].pageNumber) === currentPage) return true
+        }
+        return false
+    }
 
     signal backRequested()
     signal openSettings()
+
+    function refreshBookmarks() {
+        if (!book || !book.bookId) {
+            bookBookmarks = []
+            return
+        }
+        bookBookmarks = bookManager.bookmarksForBook(book.bookId)
+    }
+
+    Connections {
+        target: bookManager
+        function onBookmarksChanged() {
+            readerRoot.refreshBookmarks()
+        }
+    }
 
     function restoreSavedPageForBook() {
         if (!book || !book.bookId) {
@@ -69,6 +95,7 @@ Item {
 
     Component.onCompleted: {
         restoreSavedPageForBook()
+        refreshBookmarks()
         pageRestoreCompleted = true
         if (settings.pdfPositionLocked) {
             var restored = clampPdfPan(Number(settings.pdfPanX || 0.0), Number(settings.pdfPanY || 0.0), zoomFactor)
@@ -84,6 +111,9 @@ Item {
     }
 
     onBookChanged: {
+        refreshBookmarks()
+        editingBookmarkId = ""
+        editingBookmarkDraft = ""
         if (pageRestoreCompleted) {
             restoreSavedPageForBook()
         }
@@ -244,8 +274,19 @@ Item {
     function openSearchMenu() {
         brightnessPopup.close()
         zoomPopup.close()
+        bookmarksPopup.close()
         searchMenuPopup.open()
         searchMenuField.forceActiveFocus()
+    }
+
+    function openBookmarksPopup() {
+        brightnessPopup.close()
+        zoomPopup.close()
+        searchMenuPopup.close()
+        refreshBookmarks()
+        editingBookmarkId = ""
+        editingBookmarkDraft = ""
+        bookmarksPopup.open()
     }
 
     function jumpToSearchMatch(matchIdx) {
@@ -265,6 +306,7 @@ Item {
         if (!searchMenuPopup.visible) {
             brightnessPopup.close()
             zoomPopup.close()
+            bookmarksPopup.close()
             searchMenuPopup.open()
         }
         if (trimmed.length === 0) {
@@ -1089,6 +1131,370 @@ Item {
         }
     }
 
+    // Floating Bookmarks Popup (styled like zoomPopup, opened by long-pressing the bookmark icon)
+    Popup {
+        id: bookmarksPopup
+        parent: readerRoot
+        x: Math.max(12, readerRoot.width - width - 12)
+        y: 62
+        width: Math.min(readerRoot.width - 24, 368)
+        padding: 16
+        modal: false
+        focus: true
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+
+        onClosed: {
+            readerRoot.editingBookmarkId = ""
+            readerRoot.editingBookmarkDraft = ""
+        }
+
+        background: Rectangle {
+            radius: 20
+            color: readerRoot.theme.surface
+            border.width: 1
+            border.color: readerRoot.theme.outlineVariant
+        }
+
+        contentItem: ColumnLayout {
+            spacing: 12
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+
+                M3Icon {
+                    name: "bookmarkFilled"
+                    iconColor: readerRoot.theme.primary
+                    width: 16
+                    height: 16
+                }
+
+                Text {
+                    text: qsTr("Bookmarks (%1)").arg(readerRoot.bookBookmarks ? readerRoot.bookBookmarks.length : 0)
+                    color: readerRoot.theme.onSurface
+                    font.pixelSize: 13
+                    font.weight: Font.DemiBold
+                    Layout.fillWidth: true
+                }
+
+                Rectangle {
+                    width: 28
+                    height: 28
+                    radius: 14
+                    color: closeBookmarksArea.pressed ? readerRoot.theme.surfaceHigh : "transparent"
+
+                    M3Icon {
+                        anchors.centerIn: parent
+                        name: "close"
+                        iconColor: readerRoot.theme.onSurfaceVariant
+                        width: 14
+                        height: 14
+                    }
+
+                    MouseArea {
+                        id: closeBookmarksArea
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: bookmarksPopup.close()
+                    }
+                }
+            }
+
+            // Empty bookmarks state
+            Rectangle {
+                visible: !readerRoot.bookBookmarks || readerRoot.bookBookmarks.length === 0
+                Layout.fillWidth: true
+                implicitHeight: emptyBookmarksCol.implicitHeight + 24
+                radius: 16
+                color: readerRoot.theme.surfaceLow
+
+                ColumnLayout {
+                    id: emptyBookmarksCol
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.margins: 12
+                    spacing: 10
+
+                    Text {
+                        Layout.fillWidth: true
+                        text: qsTr("No bookmarks yet. Tap the bookmark icon to save any page.")
+                        color: readerRoot.theme.onSurfaceVariant
+                        font.pixelSize: 12
+                        wrapMode: Text.WordWrap
+                        horizontalAlignment: Text.AlignHCenter
+                    }
+
+                    Rectangle {
+                        Layout.alignment: Qt.AlignHCenter
+                        implicitWidth: addFirstBmRow.implicitWidth + 24
+                        implicitHeight: 34
+                        radius: 17
+                        color: readerRoot.theme.primary
+
+                        Row {
+                            id: addFirstBmRow
+                            anchors.centerIn: parent
+                            spacing: 6
+                            M3Icon {
+                                name: "bookmark"
+                                iconColor: readerRoot.theme.onPrimary
+                                width: 14
+                                height: 14
+                                anchors.verticalCenter: parent.verticalCenter
+                            }
+                            Text {
+                                text: qsTr("Bookmark page %1").arg(readerRoot.currentPage + 1)
+                                color: readerRoot.theme.onPrimary
+                                font.pixelSize: 12
+                                font.weight: Font.DemiBold
+                                anchors.verticalCenter: parent.verticalCenter
+                            }
+                        }
+
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                if (readerRoot.book && readerRoot.book.bookId) {
+                                    bookManager.toggleBookmark(readerRoot.book.bookId, readerRoot.currentPage)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Scrollable list of bookmarked pages
+            ListView {
+                id: bookmarksListView
+                visible: readerRoot.bookBookmarks && readerRoot.bookBookmarks.length > 0
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.min(contentHeight, 250)
+                clip: true
+                spacing: 6
+                model: readerRoot.bookBookmarks
+
+                delegate: Rectangle {
+                    id: bmRow
+                    required property var modelData
+                    readonly property bool isCurrent: Number(modelData.pageNumber) === readerRoot.currentPage
+                    readonly property bool isEditing: readerRoot.editingBookmarkId === modelData.id
+
+                    width: bookmarksListView.width
+                    implicitHeight: 42
+                    radius: 12
+                    color: isCurrent ? readerRoot.theme.secondaryContainer : readerRoot.theme.surfaceLow
+                    border.width: 1
+                    border.color: isCurrent ? readerRoot.theme.primary : readerRoot.theme.outlineVariant
+
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 6
+                        anchors.rightMargin: 6
+                        spacing: 6
+
+                        // Page number jump button
+                        Rectangle {
+                            implicitWidth: Math.max(44, bmPageLabel.implicitWidth + 14)
+                            implicitHeight: 28
+                            radius: 8
+                            color: bmRow.isCurrent ? readerRoot.theme.primary : readerRoot.theme.surfaceHigh
+
+                            Text {
+                                id: bmPageLabel
+                                anchors.centerIn: parent
+                                text: qsTr("P. %1").arg(Number(bmRow.modelData.pageNumber) + 1)
+                                color: bmRow.isCurrent ? readerRoot.theme.onPrimary : readerRoot.theme.onSurface
+                                font.pixelSize: 11
+                                font.weight: Font.DemiBold
+                            }
+
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    var targetPg = Number(bmRow.modelData.pageNumber)
+                                    bookmarksPopup.close()
+                                    if (targetPg !== readerRoot.currentPage) {
+                                        readerRoot.stepPage(targetPg - readerRoot.currentPage, 0)
+                                    }
+                                }
+                            }
+                        }
+
+                        // Small inline text field right after the page number
+                        Rectangle {
+                            Layout.fillWidth: true
+                            implicitHeight: 28
+                            radius: 8
+                            color: readerRoot.theme.surface
+                            border.width: 1
+                            border.color: bmRow.isEditing ? readerRoot.theme.primary : readerRoot.theme.outlineVariant
+
+                            TextInput {
+                                id: bmLabelInput
+                                anchors.fill: parent
+                                anchors.leftMargin: 8
+                                anchors.rightMargin: 8
+                                verticalAlignment: TextInput.AlignVCenter
+                                color: readerRoot.theme.onSurface
+                                font.pixelSize: 12
+                                clip: true
+                                selectByMouse: true
+                                readOnly: !bmRow.isEditing
+                                maximumLength: 120
+                                text: bmRow.isEditing ? readerRoot.editingBookmarkDraft : (bmRow.modelData.label || "")
+
+                                onTextEdited: {
+                                    if (bmRow.isEditing) {
+                                        readerRoot.editingBookmarkDraft = text
+                                    }
+                                }
+
+                                onAccepted: {
+                                    if (bmRow.isEditing) {
+                                        bookManager.updateBookmarkLabel(bmRow.modelData.id, text)
+                                        readerRoot.editingBookmarkId = ""
+                                        readerRoot.editingBookmarkDraft = ""
+                                    }
+                                }
+
+                                Text {
+                                    anchors.fill: parent
+                                    verticalAlignment: Text.AlignVCenter
+                                    text: qsTr("Add note…")
+                                    color: readerRoot.theme.onSurfaceVariant
+                                    opacity: 0.65
+                                    font.pixelSize: 12
+                                    visible: bmLabelInput.text.length === 0
+                                }
+                            }
+
+                            // Clicking the read-only small text field activates inline editing immediately
+                            MouseArea {
+                                anchors.fill: parent
+                                visible: !bmRow.isEditing
+                                cursorShape: Qt.IBeamCursor
+                                onClicked: {
+                                    readerRoot.editingBookmarkId = bmRow.modelData.id
+                                    readerRoot.editingBookmarkDraft = bmRow.modelData.label || ""
+                                    bmLabelInput.forceActiveFocus()
+                                    bmLabelInput.selectAll()
+                                }
+                            }
+                        }
+
+                        // Edit / Save icon button
+                        Rectangle {
+                            width: 28
+                            height: 28
+                            radius: 14
+                            color: bmRow.isEditing
+                                ? readerRoot.theme.primary
+                                : (bmEditArea.pressed ? readerRoot.theme.surfaceHigh : "transparent")
+
+                            M3Icon {
+                                anchors.centerIn: parent
+                                name: bmRow.isEditing ? "check" : "edit"
+                                iconColor: bmRow.isEditing ? readerRoot.theme.onPrimary : readerRoot.theme.onSurfaceVariant
+                                width: 14
+                                height: 14
+                            }
+
+                            MouseArea {
+                                id: bmEditArea
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    if (bmRow.isEditing) {
+                                        bookManager.updateBookmarkLabel(bmRow.modelData.id, bmLabelInput.text)
+                                        readerRoot.editingBookmarkId = ""
+                                        readerRoot.editingBookmarkDraft = ""
+                                    } else {
+                                        readerRoot.editingBookmarkId = bmRow.modelData.id
+                                        readerRoot.editingBookmarkDraft = bmRow.modelData.label || ""
+                                        bmLabelInput.forceActiveFocus()
+                                        bmLabelInput.selectAll()
+                                    }
+                                }
+                            }
+                        }
+
+                        // Delete icon button at the far end
+                        Rectangle {
+                            width: 28
+                            height: 28
+                            radius: 14
+                            color: bmDeleteArea.pressed ? readerRoot.theme.surfaceHigh : "transparent"
+
+                            M3Icon {
+                                anchors.centerIn: parent
+                                name: "trash"
+                                iconColor: readerRoot.theme.onSurfaceVariant
+                                width: 14
+                                height: 14
+                            }
+
+                            MouseArea {
+                                id: bmDeleteArea
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    if (bmRow.isEditing) {
+                                        readerRoot.editingBookmarkId = ""
+                                        readerRoot.editingBookmarkDraft = ""
+                                    }
+                                    bookManager.removeBookmark(bmRow.modelData.id)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Quick action to bookmark current page if not already bookmarked
+            Rectangle {
+                visible: readerRoot.bookBookmarks && readerRoot.bookBookmarks.length > 0 && !readerRoot.isCurrentPageBookmarked
+                Layout.fillWidth: true
+                implicitHeight: 34
+                radius: 17
+                color: readerRoot.theme.surfaceLow
+                border.width: 1
+                border.color: readerRoot.theme.outlineVariant
+
+                Row {
+                    anchors.centerIn: parent
+                    spacing: 6
+                    M3Icon {
+                        name: "bookmark"
+                        iconColor: readerRoot.theme.onSurface
+                        width: 14
+                        height: 14
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+                    Text {
+                        text: qsTr("Bookmark current page (%1)").arg(readerRoot.currentPage + 1)
+                        color: readerRoot.theme.onSurface
+                        font.pixelSize: 12
+                        font.weight: Font.Medium
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+                }
+
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        if (readerRoot.book && readerRoot.book.bookId) {
+                            bookManager.toggleBookmark(readerRoot.book.bookId, readerRoot.currentPage)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     // Search & Page Slider Submenu Popup (triggered by top Search control or long-pressing Prev/Next)
     Popup {
         id: searchMenuPopup
@@ -1556,6 +1962,51 @@ Item {
                         id: searchIconArea
                         anchors.fill: parent
                         onClicked: searchMenuPopup.visible ? searchMenuPopup.close() : readerRoot.openSearchMenu()
+                    }
+                }
+
+                // Bookmark Icon right next to Search: click toggles page bookmark, long-press opens floating bookmarks popup
+                Rectangle {
+                    width: 44
+                    height: 44
+                    radius: 22
+                    color: bookmarksPopup.visible
+                        ? readerRoot.theme.secondaryContainer
+                        : (readerRoot.isCurrentPageBookmarked
+                            ? readerRoot.theme.primaryContainer
+                            : (bookmarkIconArea.pressed ? readerRoot.theme.surfaceHigh : "transparent"))
+
+                    M3Icon {
+                        anchors.centerIn: parent
+                        name: readerRoot.isCurrentPageBookmarked ? "bookmarkFilled" : "bookmark"
+                        iconColor: bookmarksPopup.visible
+                            ? readerRoot.theme.onSecondaryContainer
+                            : (readerRoot.isCurrentPageBookmarked
+                                ? readerRoot.theme.onPrimaryContainer
+                                : readerRoot.theme.onSurfaceVariant)
+                    }
+
+                    MouseArea {
+                        id: bookmarkIconArea
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        pressAndHoldInterval: 420
+                        property bool longPressed: false
+
+                        onPressed: longPressed = false
+                        onPressAndHold: {
+                            longPressed = true
+                            readerRoot.openBookmarksPopup()
+                        }
+                        onClicked: {
+                            if (longPressed) {
+                                longPressed = false
+                                return
+                            }
+                            if (readerRoot.book && readerRoot.book.bookId) {
+                                bookManager.toggleBookmark(readerRoot.book.bookId, readerRoot.currentPage)
+                            }
+                        }
                     }
                 }
             }
