@@ -653,24 +653,58 @@ int BookManager::pdfPageCount(const QString &bookId) {
     return 0;
 }
 
-void BookManager::addHighlight(
+QString BookManager::addHighlight(
     const QString &bookId,
     int pageNumber,
     const QString &excerpt,
-    const QString &color
+    const QString &color,
+    int startOffset,
+    int endOffset
 ) {
     const QString cleaned = excerpt.trimmed();
-    if (bookId.isEmpty() || cleaned.isEmpty()) return;
+    if (bookId.isEmpty() || cleaned.isEmpty()) return {};
+    const QString newId = QUuid::createUuid().toString(QUuid::WithoutBraces);
     m_highlights.prepend(HighlightItem{
-        QUuid::createUuid().toString(QUuid::WithoutBraces),
+        newId,
         bookId,
         pageNumber,
         cleaned,
         color.isEmpty() ? QStringLiteral("amber") : color,
-        QDateTime::currentDateTimeUtc().toString(Qt::ISODate)
+        QDateTime::currentDateTimeUtc().toString(Qt::ISODate),
+        startOffset,
+        endOffset
     });
     saveHighlights();
     emit highlightsChanged();
+    return newId;
+}
+
+void BookManager::updateHighlight(
+    const QString &highlightId,
+    int startOffset,
+    int endOffset,
+    const QString &excerpt,
+    const QString &color
+) {
+    if (highlightId.isEmpty()) return;
+    for (int i = 0; i < m_highlights.size(); ++i) {
+        if (m_highlights[i].id == highlightId) {
+            if (startOffset >= 0 && endOffset > startOffset) {
+                m_highlights[i].startOffset = startOffset;
+                m_highlights[i].endOffset = endOffset;
+            }
+            const QString cleaned = excerpt.trimmed();
+            if (!cleaned.isEmpty()) {
+                m_highlights[i].excerpt = cleaned;
+            }
+            if (!color.isEmpty()) {
+                m_highlights[i].color = color;
+            }
+            saveHighlights();
+            emit highlightsChanged();
+            return;
+        }
+    }
 }
 
 void BookManager::removeHighlight(const QString &highlightId) {
@@ -694,7 +728,9 @@ QVariantList BookManager::highlightsForBook(const QString &bookId) const {
                 {QStringLiteral("pageNumber"), h.pageNumber},
                 {QStringLiteral("excerpt"), h.excerpt},
                 {QStringLiteral("color"), h.color},
-                {QStringLiteral("createdAt"), h.createdAt}
+                {QStringLiteral("createdAt"), h.createdAt},
+                {QStringLiteral("startOffset"), h.startOffset},
+                {QStringLiteral("endOffset"), h.endOffset}
             });
         }
     }
@@ -857,13 +893,16 @@ void BookManager::saveHighlights() const {
             {QStringLiteral("pageNumber"), h.pageNumber},
             {QStringLiteral("excerpt"), h.excerpt},
             {QStringLiteral("color"), h.color},
-            {QStringLiteral("createdAt"), h.createdAt}
+            {QStringLiteral("createdAt"), h.createdAt},
+            {QStringLiteral("startOffset"), h.startOffset},
+            {QStringLiteral("endOffset"), h.endOffset}
         });
     }
 
     QFile file(path);
-    if (file.open(QIODevice::WriteOnly)) {
+    if (file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
         file.write(QJsonDocument(arr).toJson());
+        file.flush();
     }
 }
 
@@ -882,7 +921,9 @@ void BookManager::loadHighlights() {
             obj[QStringLiteral("pageNumber")].toInt(),
             obj[QStringLiteral("excerpt")].toString(),
             obj[QStringLiteral("color")].toString(QStringLiteral("amber")),
-            obj[QStringLiteral("createdAt")].toString()
+            obj[QStringLiteral("createdAt")].toString(),
+            obj[QStringLiteral("startOffset")].toInt(-1),
+            obj[QStringLiteral("endOffset")].toInt(-1)
         });
     }
 }

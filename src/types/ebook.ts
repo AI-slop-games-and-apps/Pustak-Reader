@@ -62,6 +62,8 @@ export interface Highlight {
   bookId: string;
   pageNumber: number; // 0-indexed
   paragraphIndex: number;
+  startOffset?: number;
+  endOffset?: number;
   excerpt: string;
   color: HighlightColor;
   createdAt: string;

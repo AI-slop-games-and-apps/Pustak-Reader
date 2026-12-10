@@ -27,6 +27,8 @@ struct HighlightItem {
     QString excerpt;
     QString color; // "amber" | "mint" | "sky" | "rose"
     QString createdAt;
+    int startOffset = -1;
+    int endOffset = -1;
 };
 
 struct BookmarkItem {
@@ -81,7 +83,8 @@ public:
     Q_INVOKABLE QStringList loadBookPages(const QString &bookId);
     Q_INVOKABLE int pdfPageCount(const QString &bookId);
 
-    Q_INVOKABLE void addHighlight(const QString &bookId, int pageNumber, const QString &excerpt, const QString &color);
+    Q_INVOKABLE QString addHighlight(const QString &bookId, int pageNumber, const QString &excerpt, const QString &color, int startOffset = -1, int endOffset = -1);
+    Q_INVOKABLE void updateHighlight(const QString &highlightId, int startOffset, int endOffset, const QString &excerpt, const QString &color);
     Q_INVOKABLE void removeHighlight(const QString &highlightId);
     Q_INVOKABLE QVariantList highlightsForBook(const QString &bookId) const;
 

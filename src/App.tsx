@@ -285,18 +285,33 @@ export default function App() {
     pageNumber: number,
     paragraphIndex: number,
     excerpt: string,
-    color: HighlightColor
-  ) => {
+    color: HighlightColor,
+    startOffset?: number,
+    endOffset?: number
+  ): string => {
+    const id = `hl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     const newHighlight: Highlight = {
-      id: `hl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      id,
       bookId,
       pageNumber,
       paragraphIndex,
+      startOffset,
+      endOffset,
       excerpt,
       color,
       createdAt: new Date().toISOString(),
     };
     setHighlights((prev) => [newHighlight, ...prev]);
+    return id;
+  };
+
+  const handleUpdateHighlight = (
+    highlightId: string,
+    patch: Partial<Pick<Highlight, 'startOffset' | 'endOffset' | 'excerpt' | 'color'>>
+  ) => {
+    setHighlights((prev) =>
+      prev.map((h) => (h.id === highlightId ? { ...h, ...patch } : h))
+    );
   };
 
   const handleRemoveHighlight = (highlightId: string) => {
@@ -363,15 +378,25 @@ export default function App() {
           onPageChange={(page) => handlePageChange(activeBook.id, page)}
           onUpdateSettings={handleUpdateSettings}
           onOpenSettings={() => setIsSettingsOpen(true)}
-          onAddHighlight={(pageNumber, paragraphIndex, excerpt, color) =>
+          onAddHighlight={(
+            pageNumber,
+            paragraphIndex,
+            excerpt,
+            color,
+            startOffset,
+            endOffset
+          ) =>
             handleAddHighlight(
               activeBook.id,
               pageNumber,
               paragraphIndex,
               excerpt,
-              color
+              color,
+              startOffset,
+              endOffset
             )
           }
+          onUpdateHighlight={handleUpdateHighlight}
           onRemoveHighlight={handleRemoveHighlight}
           onToggleBookmark={(pageNumber) =>
             handleToggleBookmark(activeBook.id, pageNumber)

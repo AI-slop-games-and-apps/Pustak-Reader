@@ -30,6 +30,18 @@ Item {
     property var activeUnderGrabResult: null
     readonly property bool pageAnimRunning: curlTurnAnim.running || bookLeafTurnAnim.running || slideTurnAnim.running || fadeTurnAnim.running
     property string activeHighlightColor: "amber"
+    property bool highlightMode: false
+    property var bookHighlights: []
+    property var activeSelection: null
+    property var selectionGeometry: ({
+        valid: false,
+        startX: 0, startTop: 0, startBottom: 0,
+        endX: 0, endTop: 0, endBottom: 0,
+        minLeft: 0, maxRight: 0, minTop: 0, maxBottom: 0
+    })
+    property string activeDragHandle: ""
+    property string noteQuoteDraft: ""
+    property int noteTargetPage: 0
 
     readonly property real zoomFactor: Math.max(0.75, Math.min(3.0, Number(settings.readerZoom || 1.0)))
     property real livePinchScale: 1.0
@@ -70,10 +82,419 @@ Item {
         bookBookmarks = bookManager.bookmarksForBook(book.bookId)
     }
 
+    function refreshHighlights() {
+        if (!book || !book.bookId) {
+            bookHighlights = []
+        } else {
+            bookHighlights = bookManager.highlightsForBook(book.bookId)
+        }
+        requestHighlightRepaint()
+    }
+
+    function highlightSolidColor(colorId) {
+        if (colorId === "mint") return "#34a867"
+        if (colorId === "sky") return "#3b97e8"
+        if (colorId === "rose") return "#e06480"
+        return "#e6a817"
+    }
+
+    function highlightSwatchHex(colorId) {
+        if (colorId === "mint") return "#6dc792"
+        if (colorId === "sky") return "#6bb4f5"
+        if (colorId === "rose") return "#ef8aa0"
+        return "#f5c451"
+    }
+
+    function highlightFillRgba(colorId) {
+        if (colorId === "mint") return "rgba(109, 199, 146, 0.40)"
+        if (colorId === "sky") return "rgba(107, 180, 245, 0.38)"
+        if (colorId === "rose") return "rgba(239, 138, 160, 0.38)"
+        return "rgba(245, 196, 81, 0.44)"
+    }
+
+    function isWordChar(ch) {
+        if (!ch || ch.length === 0) return false
+        return !/[\s.,!?;:()\[\]{}"“”'’—–\-\/\\]/.test(ch)
+    }
+
+    function findWordBoundsAt(text, rawIndex) {
+        var len = text ? text.length : 0
+        if (len === 0) return null
+        var idx = Math.max(0, Math.min(len - 1, Math.floor(rawIndex)))
+        if (!isWordChar(text.charAt(idx))) {
+            var left = idx - 1
+            var right = idx + 1
+            var found = -1
+            while (left >= 0 || right < len) {
+                if (left >= 0 && isWordChar(text.charAt(left))) { found = left; break }
+                if (right < len && isWordChar(text.charAt(right))) { found = right; break }
+                left -= 1
+                right += 1
+                if (idx - left > 18 && right - idx > 18) break
+            }
+            if (found === -1) return null
+            idx = found
+        }
+        var start = idx
+        var end = idx + 1
+        while (start > 0 && isWordChar(text.charAt(start - 1))) start -= 1
+        while (end < len && isWordChar(text.charAt(end))) end += 1
+        if (end <= start) return null
+        return { start: start, end: end }
+    }
+
+    function resolveHighlightOffsets(pageText, hl) {
+        if (!pageText || pageText.length === 0 || !hl) return null
+        var s = Number(hl.startOffset)
+        var e = Number(hl.endOffset)
+        if (!isNaN(s) && !isNaN(e) && s >= 0 && e > s && e <= pageText.length) {
+            return { start: s, end: e }
+        }
+        var ex = String(hl.excerpt || "").trim()
+        if (ex.length === 0) return null
+        var idx = pageText.indexOf(ex)
+        if (idx === -1) {
+            idx = pageText.toLowerCase().indexOf(ex.toLowerCase())
+        }
+        if (idx === -1) return null
+        return { start: idx, end: idx + ex.length }
+    }
+
+    function requestHighlightRepaint() {
+        if (typeof leftHighlightCanvas !== "undefined" && leftHighlightCanvas) leftHighlightCanvas.requestPaint()
+        if (typeof rightHighlightCanvas !== "undefined" && rightHighlightCanvas) rightHighlightCanvas.requestPaint()
+        if (typeof pdfExtractHighlightCanvas !== "undefined" && pdfExtractHighlightCanvas) pdfExtractHighlightCanvas.requestPaint()
+    }
+
+    function paintHighlightsOnCanvas(canvas, editor, pageIdx) {
+        var ctx = canvas.getContext("2d")
+        ctx.reset()
+        ctx.clearRect(0, 0, canvas.width, canvas.height)
+        if (!editor || !editor.text || editor.text.length === 0) return
+
+        var pageText = editor.text
+        var items = []
+        if (bookHighlights && bookHighlights.length > 0) {
+            for (var i = 0; i < bookHighlights.length; i++) {
+                var hl = bookHighlights[i]
+                if (Number(hl.pageNumber) !== pageIdx) continue
+                if (activeSelection && activeSelection.highlightId === hl.id) continue
+                var off = resolveHighlightOffsets(pageText, hl)
+                if (off) {
+                    items.push({ start: off.start, end: off.end, color: hl.color || "amber", active: false })
+                }
+            }
+        }
+        if (activeSelection && activeSelection.pageIndex === pageIdx) {
+            var aStart = Math.max(0, Math.min(pageText.length, activeSelection.start))
+            var aEnd = Math.max(aStart, Math.min(pageText.length, activeSelection.end))
+            if (aEnd > aStart) {
+                items.push({ start: aStart, end: aEnd, color: activeSelection.color || activeHighlightColor, active: true })
+            }
+        }
+
+        for (var k = 0; k < items.length; k++) {
+            var item = items[k]
+            ctx.fillStyle = highlightFillRgba(item.color)
+            var lineLeft = -1
+            var lineTop = -1
+            var lineRight = -1
+            var lineBottom = -1
+            var maxEnd = Math.min(pageText.length, item.end)
+            for (var pos = item.start; pos < maxEnd; pos++) {
+                var ch = pageText.charAt(pos)
+                if (ch === "\n" || ch === "\r") {
+                    if (lineLeft >= 0) {
+                        ctx.fillRect(lineLeft - 2, lineTop, Math.max(4, lineRight - lineLeft + 4), Math.max(12, lineBottom - lineTop))
+                        lineLeft = -1
+                    }
+                    continue
+                }
+                var r1 = editor.positionToRectangle(pos)
+                var r2 = editor.positionToRectangle(pos + 1)
+                var charLeft = r1.x
+                var charTop = r1.y
+                var charBottom = r1.y + Math.max(12, r1.height)
+                var charRight = (Math.abs(r2.y - r1.y) < 4 && r2.x > r1.x) ? r2.x : (r1.x + Math.max(6, editor.font.pixelSize * 0.52))
+                if (lineLeft < 0) {
+                    lineLeft = charLeft
+                    lineTop = charTop
+                    lineRight = charRight
+                    lineBottom = charBottom
+                } else if (Math.abs(charTop - lineTop) < 5) {
+                    lineLeft = Math.min(lineLeft, charLeft)
+                    lineRight = Math.max(lineRight, charRight)
+                    lineTop = Math.min(lineTop, charTop)
+                    lineBottom = Math.max(lineBottom, charBottom)
+                } else {
+                    ctx.fillRect(lineLeft - 2, lineTop, Math.max(4, lineRight - lineLeft + 4), Math.max(12, lineBottom - lineTop))
+                    lineLeft = charLeft
+                    lineTop = charTop
+                    lineRight = charRight
+                    lineBottom = charBottom
+                }
+            }
+            if (lineLeft >= 0) {
+                ctx.fillRect(lineLeft - 2, lineTop, Math.max(4, lineRight - lineLeft + 4), Math.max(12, lineBottom - lineTop))
+            }
+        }
+    }
+
+    function getActiveSelectionEditor() {
+        if (!activeSelection) return null
+        if (activeSelection.editorSide === "right") return rightPageText
+        if (activeSelection.editorSide === "pdf") return pdfExtractText
+        return leftPageText
+    }
+
+    function recomputeSelectionGeometry() {
+        if (!activeSelection || !activeSelection.handlesVisible) {
+            selectionGeometry = { valid: false, startX: 0, startTop: 0, startBottom: 0, endX: 0, endTop: 0, endBottom: 0, minLeft: 0, maxRight: 0, minTop: 0, maxBottom: 0 }
+            return
+        }
+        var editor = getActiveSelectionEditor()
+        if (!editor || !editor.text || editor.text.length === 0) {
+            selectionGeometry = { valid: false, startX: 0, startTop: 0, startBottom: 0, endX: 0, endTop: 0, endBottom: 0, minLeft: 0, maxRight: 0, minTop: 0, maxBottom: 0 }
+            return
+        }
+        var len = editor.text.length
+        var s = Math.max(0, Math.min(len - 1, activeSelection.start))
+        var e = Math.max(s + 1, Math.min(len, activeSelection.end))
+        var startRect = editor.positionToRectangle(s)
+        var endCharRect = editor.positionToRectangle(e - 1)
+        var afterEndRect = editor.positionToRectangle(e)
+        var endLocalX = (Math.abs(afterEndRect.y - endCharRect.y) < 4 && afterEndRect.x > endCharRect.x)
+            ? afterEndRect.x
+            : (endCharRect.x + Math.max(7, editor.font.pixelSize * 0.55))
+
+        var pStartTop = editor.mapToItem(readerRoot, startRect.x, startRect.y)
+        var pStartBot = editor.mapToItem(readerRoot, startRect.x, startRect.y + Math.max(14, startRect.height))
+        var pEndTop = editor.mapToItem(readerRoot, endLocalX, endCharRect.y)
+        var pEndBot = editor.mapToItem(readerRoot, endLocalX, endCharRect.y + Math.max(14, endCharRect.height))
+
+        selectionGeometry = {
+            valid: true,
+            startX: pStartTop.x,
+            startTop: pStartTop.y,
+            startBottom: pStartBot.y,
+            endX: pEndTop.x,
+            endTop: pEndTop.y,
+            endBottom: pEndBot.y,
+            minLeft: Math.min(pStartTop.x, pEndTop.x),
+            maxRight: Math.max(pStartTop.x, pEndTop.x),
+            minTop: Math.min(pStartTop.y, pEndTop.y),
+            maxBottom: Math.max(pStartBot.y, pEndBot.y)
+        }
+    }
+
+    function clearActiveSelection() {
+        activeSelection = null
+        activeDragHandle = ""
+        recomputeSelectionGeometry()
+        requestHighlightRepaint()
+    }
+
+    function beginWordLongPressSelection(editor, pageIdx, side, mx, my) {
+        if (!book || !editor || !editor.text || editor.text.length === 0) return false
+        var pos = editor.positionAt(mx, my)
+        var bounds = findWordBoundsAt(editor.text, pos)
+        if (!bounds) return false
+        var excerpt = editor.text.slice(bounds.start, bounds.end).trim()
+        if (excerpt.length === 0) return false
+
+        highlightColorPopup.close()
+        brightnessPopup.close()
+        zoomPopup.close()
+        searchMenuPopup.close()
+        bookmarksPopup.close()
+
+        var newId = bookManager.addHighlight(book.bookId, pageIdx, excerpt, activeHighlightColor, bounds.start, bounds.end)
+        if (!newId || newId.length === 0) return false
+
+        activeSelection = {
+            highlightId: newId,
+            pageIndex: pageIdx,
+            start: bounds.start,
+            end: bounds.end,
+            color: activeHighlightColor,
+            isNew: true,
+            previousSnapshot: null,
+            handlesVisible: false,
+            editorSide: side
+        }
+        requestHighlightRepaint()
+        return true
+    }
+
+    function revealSelectionHandles() {
+        if (!activeSelection || activeSelection.handlesVisible) return
+        activeSelection = {
+            highlightId: activeSelection.highlightId,
+            pageIndex: activeSelection.pageIndex,
+            start: activeSelection.start,
+            end: activeSelection.end,
+            color: activeSelection.color,
+            isNew: activeSelection.isNew,
+            previousSnapshot: activeSelection.previousSnapshot,
+            handlesVisible: true,
+            editorSide: activeSelection.editorSide
+        }
+        recomputeSelectionGeometry()
+        requestHighlightRepaint()
+    }
+
+    function handleTextTapSelection(editor, pageIdx, side, mx, my) {
+        if (!editor || !editor.text || editor.text.length === 0) {
+            if (activeSelection) clearActiveSelection()
+            return
+        }
+        var pos = editor.positionAt(mx, my)
+        if (bookHighlights && bookHighlights.length > 0) {
+            for (var i = 0; i < bookHighlights.length; i++) {
+                var hl = bookHighlights[i]
+                if (Number(hl.pageNumber) !== pageIdx) continue
+                var off = resolveHighlightOffsets(editor.text, hl)
+                if (off && pos >= off.start && pos <= off.end) {
+                    activeSelection = {
+                        highlightId: hl.id,
+                        pageIndex: pageIdx,
+                        start: off.start,
+                        end: off.end,
+                        color: hl.color || "amber",
+                        isNew: false,
+                        previousSnapshot: {
+                            start: off.start,
+                            end: off.end,
+                            excerpt: hl.excerpt,
+                            color: hl.color || "amber"
+                        },
+                        handlesVisible: true,
+                        editorSide: side
+                    }
+                    recomputeSelectionGeometry()
+                    requestHighlightRepaint()
+                    return
+                }
+            }
+        }
+        if (activeSelection) {
+            clearActiveSelection()
+        }
+    }
+
+    function dragSelectionHandle(handleName, rootX, rootY) {
+        if (!activeSelection) return
+        var editor = getActiveSelectionEditor()
+        if (!editor || !editor.text || editor.text.length === 0) return
+
+        // Shift probe slightly upward so sliding a finger below the teardrop handle hits the text line naturally
+        var pt = readerRoot.mapToItem(editor, rootX, rootY - 16)
+        var clampedX = Math.max(0, Math.min(editor.width, pt.x))
+        var clampedY = Math.max(0, Math.min(editor.height, pt.y))
+        var pos = editor.positionAt(clampedX, clampedY)
+        var target = findWordBoundsAt(editor.text, pos)
+        if (!target) return
+
+        var nextStart = activeSelection.start
+        var nextEnd = activeSelection.end
+        var nextHandle = handleName
+
+        if (handleName === "start") {
+            if (target.start < activeSelection.end) {
+                nextStart = target.start
+            } else {
+                nextStart = activeSelection.end > activeSelection.start ? activeSelection.start : target.start
+                nextEnd = target.end
+                nextHandle = "end"
+            }
+        } else {
+            if (target.end > activeSelection.start) {
+                nextEnd = target.end
+            } else {
+                nextStart = target.start
+                nextEnd = Math.max(target.end, activeSelection.start)
+                nextHandle = "start"
+            }
+        }
+
+        if (nextEnd <= nextStart) return
+        activeDragHandle = nextHandle
+        if (nextStart === activeSelection.start && nextEnd === activeSelection.end) return
+
+        var nextExcerpt = editor.text.slice(nextStart, nextEnd).trim()
+        if (nextExcerpt.length === 0) return
+
+        activeSelection = {
+            highlightId: activeSelection.highlightId,
+            pageIndex: activeSelection.pageIndex,
+            start: nextStart,
+            end: nextEnd,
+            color: activeSelection.color,
+            isNew: activeSelection.isNew,
+            previousSnapshot: activeSelection.previousSnapshot,
+            handlesVisible: true,
+            editorSide: activeSelection.editorSide
+        }
+        bookManager.updateHighlight(activeSelection.highlightId, nextStart, nextEnd, nextExcerpt, activeSelection.color)
+        recomputeSelectionGeometry()
+        requestHighlightRepaint()
+    }
+
+    function changeActiveSelectionColor(nextColor) {
+        activeHighlightColor = nextColor
+        if (!activeSelection) return
+        var editor = getActiveSelectionEditor()
+        var excerpt = editor ? editor.text.slice(activeSelection.start, activeSelection.end).trim() : ""
+        activeSelection = {
+            highlightId: activeSelection.highlightId,
+            pageIndex: activeSelection.pageIndex,
+            start: activeSelection.start,
+            end: activeSelection.end,
+            color: nextColor,
+            isNew: activeSelection.isNew,
+            previousSnapshot: activeSelection.previousSnapshot,
+            handlesVisible: activeSelection.handlesVisible,
+            editorSide: activeSelection.editorSide
+        }
+        bookManager.updateHighlight(activeSelection.highlightId, activeSelection.start, activeSelection.end, excerpt, nextColor)
+        requestHighlightRepaint()
+    }
+
+    function cancelActiveSelection() {
+        if (!activeSelection) return
+        if (activeSelection.isNew) {
+            bookManager.removeHighlight(activeSelection.highlightId)
+        } else if (activeSelection.previousSnapshot) {
+            var snap = activeSelection.previousSnapshot
+            bookManager.updateHighlight(activeSelection.highlightId, snap.start, snap.end, snap.excerpt, snap.color)
+        }
+        clearActiveSelection()
+    }
+
+    function removeActiveSelection() {
+        if (!activeSelection) return
+        bookManager.removeHighlight(activeSelection.highlightId)
+        clearActiveSelection()
+    }
+
+    function addNoteFromActiveSelection() {
+        if (!activeSelection) return
+        var editor = getActiveSelectionEditor()
+        var excerpt = editor ? editor.text.slice(activeSelection.start, activeSelection.end).trim() : ""
+        noteTargetPage = activeSelection.pageIndex
+        noteQuoteDraft = excerpt
+        clearActiveSelection()
+        notePopup.open()
+        noteInput.forceActiveFocus()
+    }
+
     Connections {
         target: bookManager
         function onBookmarksChanged() {
             readerRoot.refreshBookmarks()
+        }
+        function onHighlightsChanged() {
+            readerRoot.refreshHighlights()
         }
     }
 
@@ -96,6 +517,7 @@ Item {
     Component.onCompleted: {
         restoreSavedPageForBook()
         refreshBookmarks()
+        refreshHighlights()
         pageRestoreCompleted = true
         if (settings.pdfPositionLocked) {
             var restored = clampPdfPan(Number(settings.pdfPanX || 0.0), Number(settings.pdfPanY || 0.0), zoomFactor)
@@ -112,6 +534,8 @@ Item {
 
     onBookChanged: {
         refreshBookmarks()
+        refreshHighlights()
+        clearActiveSelection()
         editingBookmarkId = ""
         editingBookmarkDraft = ""
         if (pageRestoreCompleted) {
@@ -119,7 +543,13 @@ Item {
         }
     }
 
+    onCurrentPageChanged: {
+        clearActiveSelection()
+        requestHighlightRepaint()
+    }
+
     onUseDirectPdfChanged: {
+        clearActiveSelection()
         if (!pageRestoreCompleted) return
         if (currentPage >= totalPageCount) {
             currentPage = Math.max(0, totalPageCount - 1)
@@ -275,6 +705,7 @@ Item {
         brightnessPopup.close()
         zoomPopup.close()
         bookmarksPopup.close()
+        highlightColorPopup.close()
         searchMenuPopup.open()
         searchMenuField.forceActiveFocus()
     }
@@ -283,6 +714,7 @@ Item {
         brightnessPopup.close()
         zoomPopup.close()
         searchMenuPopup.close()
+        highlightColorPopup.close()
         refreshBookmarks()
         editingBookmarkId = ""
         editingBookmarkDraft = ""
@@ -307,6 +739,7 @@ Item {
             brightnessPopup.close()
             zoomPopup.close()
             bookmarksPopup.close()
+            highlightColorPopup.close()
             searchMenuPopup.open()
         }
         if (trimmed.length === 0) {
@@ -667,129 +1100,136 @@ Item {
         }
     }
 
-    // Highlight Popup
+    // Floating Highlight Color Selector Popup (anchored above Highlight button)
     Popup {
-        id: highlightPopup
+        id: highlightColorPopup
         parent: readerRoot
-        anchors.centerIn: parent
-        width: Math.min(readerRoot.width - 32, 420)
-        padding: 20
-        modal: true
+        x: 12
+        y: readerRoot.height - height - 74
+        width: Math.min(readerRoot.width - 24, 290)
+        padding: 16
+        modal: false
         focus: true
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
         background: Rectangle {
-            radius: 24
+            radius: 22
             color: readerRoot.theme.surface
             border.width: 1
             border.color: readerRoot.theme.outlineVariant
         }
 
         contentItem: ColumnLayout {
-            spacing: 14
+            spacing: 12
 
-            Text {
-                text: qsTr("Add Page Highlight")
-                color: readerRoot.theme.onSurface
-                font.pixelSize: 17
-                font.weight: Font.DemiBold
-            }
+            RowLayout {
+                Layout.fillWidth: true
 
-            Row {
-                spacing: 10
-                Repeater {
-                    model: [
-                        { id: "amber", hex: "#f5c451" },
-                        { id: "mint", hex: "#6dc792" },
-                        { id: "sky", hex: "#6bb4f5" },
-                        { id: "rose", hex: "#ef8aa0" }
-                    ]
-                    delegate: Rectangle {
-                        required property var modelData
-                        width: 34
-                        height: 34
-                        radius: 17
-                        color: modelData.hex
-                        border.width: readerRoot.activeHighlightColor === modelData.id ? 3 : 1
-                        border.color: readerRoot.activeHighlightColor === modelData.id ? readerRoot.theme.onSurface : "#40000000"
-                        MouseArea {
-                            anchors.fill: parent
-                            onClicked: readerRoot.activeHighlightColor = modelData.id
+                Text {
+                    text: qsTr("Highlight Color")
+                    color: readerRoot.theme.onSurface
+                    font.pixelSize: 13
+                    font.weight: Font.DemiBold
+                    Layout.fillWidth: true
+                }
+
+                Rectangle {
+                    visible: readerRoot.highlightMode
+                    implicitWidth: turnOffHlTxt.implicitWidth + 18
+                    implicitHeight: 26
+                    radius: 13
+                    color: readerRoot.theme.surfaceHigh
+
+                    Text {
+                        id: turnOffHlTxt
+                        anchors.centerIn: parent
+                        text: qsTr("Turn off")
+                        color: readerRoot.theme.onSurfaceVariant
+                        font.pixelSize: 11
+                        font.weight: Font.Medium
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            readerRoot.highlightMode = false
+                            readerRoot.clearActiveSelection()
+                            highlightColorPopup.close()
                         }
                     }
-                }
-            }
-
-            Rectangle {
-                Layout.fillWidth: true
-                implicitHeight: 96
-                radius: 14
-                color: readerRoot.theme.surfaceLow
-                border.width: 1
-                border.color: readerRoot.theme.outlineVariant
-
-                TextArea {
-                    id: highlightInput
-                    anchors.fill: parent
-                    anchors.margins: 8
-                    color: readerRoot.theme.onSurface
-                    font.pixelSize: 14
-                    wrapMode: TextEdit.WordWrap
-                    background: Item {}
-                    placeholderText: qsTr("Paste or type passage to highlight...")
-                    placeholderTextColor: readerRoot.theme.onSurfaceVariant
                 }
             }
 
             RowLayout {
                 Layout.fillWidth: true
-                Item { Layout.fillWidth: true }
+                spacing: 6
 
-                Rectangle {
-                    implicitWidth: 84
-                    implicitHeight: 40
-                    radius: 20
-                    color: readerRoot.theme.surfaceHigh
-                    Text {
-                        anchors.centerIn: parent
-                        text: qsTr("Cancel")
-                        color: readerRoot.theme.onSurface
-                        font.pixelSize: 13
-                        font.weight: Font.Medium
-                    }
-                    MouseArea {
-                        anchors.fill: parent
-                        onClicked: highlightPopup.close()
-                    }
-                }
+                Repeater {
+                    model: [
+                        { id: "amber", label: qsTr("Amber"), hex: "#f5c451" },
+                        { id: "mint", label: qsTr("Mint"), hex: "#6dc792" },
+                        { id: "sky", label: qsTr("Sky"), hex: "#6bb4f5" },
+                        { id: "rose", label: qsTr("Rose"), hex: "#ef8aa0" }
+                    ]
 
-                Rectangle {
-                    implicitWidth: 112
-                    implicitHeight: 40
-                    radius: 20
-                    color: readerRoot.theme.primary
-                    Text {
-                        anchors.centerIn: parent
-                        text: qsTr("Highlight")
-                        color: readerRoot.theme.onPrimary
-                        font.pixelSize: 13
-                        font.weight: Font.DemiBold
-                    }
-                    MouseArea {
-                        anchors.fill: parent
-                        onClicked: {
-                            if (readerRoot.book && highlightInput.text.trim().length > 0) {
-                                bookManager.addHighlight(
-                                    readerRoot.book.bookId,
-                                    readerRoot.currentPage,
-                                    highlightInput.text.trim(),
-                                    readerRoot.activeHighlightColor
-                                )
-                                highlightInput.clear()
-                                highlightPopup.close()
+                    delegate: Rectangle {
+                        required property var modelData
+                        readonly property bool isSelected: readerRoot.highlightMode && readerRoot.activeHighlightColor === modelData.id
+                        Layout.fillWidth: true
+                        implicitHeight: 62
+                        radius: 16
+                        color: isSelected ? readerRoot.theme.secondaryContainer : (swArea.pressed ? readerRoot.theme.surfaceHigh : "transparent")
+
+                        Column {
+                            anchors.centerIn: parent
+                            spacing: 5
+
+                            Rectangle {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                width: 28
+                                height: 28
+                                radius: 14
+                                color: modelData.hex
+                                border.width: isSelected ? 2.5 : 1
+                                border.color: isSelected ? readerRoot.theme.onSurface : "#33000000"
+                            }
+
+                            Text {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                text: modelData.label
+                                color: isSelected ? readerRoot.theme.onSecondaryContainer : readerRoot.theme.onSurfaceVariant
+                                font.pixelSize: 11
+                                font.weight: isSelected ? Font.DemiBold : Font.Medium
+                            }
+                        }
+
+                        MouseArea {
+                            id: swArea
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                readerRoot.activeHighlightColor = modelData.id
+                                readerRoot.highlightMode = true
+                                if (readerRoot.activeSelection) {
+                                    readerRoot.changeActiveSelectionColor(modelData.id)
+                                }
+                                if (readerRoot.useDirectPdf) {
+                                    readerRoot.getSearchablePages()
+                                }
+                                highlightColorPopup.close()
                             }
                         }
                     }
                 }
+            }
+
+            Text {
+                Layout.fillWidth: true
+                text: qsTr("Pick a color, then long-press any word to highlight and slide the handles.")
+                color: readerRoot.theme.onSurfaceVariant
+                font.pixelSize: 11
+                wrapMode: Text.WordWrap
             }
         }
     }
@@ -822,9 +1262,54 @@ Item {
             }
 
             Text {
-                text: qsTr("Saved as its own Markdown file linked to Page %1.").arg(readerRoot.currentPage + 1)
+                text: qsTr("Saved as its own Markdown file linked to Page %1.").arg(readerRoot.noteTargetPage + 1)
                 color: readerRoot.theme.onSurfaceVariant
                 font.pixelSize: 12
+            }
+
+            Rectangle {
+                visible: readerRoot.noteQuoteDraft.length > 0
+                Layout.fillWidth: true
+                implicitHeight: noteQuoteRow.implicitHeight + 16
+                radius: 12
+                color: readerRoot.theme.surfaceHigh
+
+                RowLayout {
+                    id: noteQuoteRow
+                    anchors.fill: parent
+                    anchors.margins: 8
+                    spacing: 8
+
+                    Text {
+                        Layout.fillWidth: true
+                        text: "“" + readerRoot.noteQuoteDraft + "”"
+                        color: readerRoot.theme.onSurfaceVariant
+                        font.pixelSize: 12
+                        font.italic: true
+                        wrapMode: Text.WordWrap
+                        maximumLineCount: 3
+                        elide: Text.ElideRight
+                    }
+
+                    Rectangle {
+                        width: 24
+                        height: 24
+                        radius: 12
+                        color: "transparent"
+                        M3Icon {
+                            anchors.centerIn: parent
+                            name: "close"
+                            iconColor: readerRoot.theme.onSurfaceVariant
+                            width: 13
+                            height: 13
+                        }
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: readerRoot.noteQuoteDraft = ""
+                        }
+                    }
+                }
             }
 
             Rectangle {
@@ -865,7 +1350,10 @@ Item {
                     }
                     MouseArea {
                         anchors.fill: parent
-                        onClicked: notePopup.close()
+                        onClicked: {
+                            readerRoot.noteQuoteDraft = ""
+                            notePopup.close()
+                        }
                     }
                 }
 
@@ -888,11 +1376,12 @@ Item {
                                 notesManager.saveNoteAsSeparateFile(
                                     readerRoot.book.bookId,
                                     readerRoot.book.title,
-                                    readerRoot.currentPage,
-                                    "",
+                                    readerRoot.noteTargetPage,
+                                    readerRoot.noteQuoteDraft,
                                     noteInput.text.trim()
                                 )
                                 noteInput.clear()
+                                readerRoot.noteQuoteDraft = ""
                                 notePopup.close()
                             }
                         }
@@ -2084,8 +2573,11 @@ Item {
 
                 DragHandler {
                     id: swipeHandler
-                    // In Direct PDF mode: when UNLOCKED, 1-finger drag pans the page; when LOCKED, swipe turns pages cleanly!
-                    enabled: readerRoot.settings.swipePageTurnEnabled && (!readerRoot.useDirectPdf || readerRoot.pdfPositionLocked)
+                    // Disable page swipe while highlight mode or text selection handles are active so gestures never conflict
+                    enabled: readerRoot.settings.swipePageTurnEnabled
+                        && !readerRoot.highlightMode
+                        && !readerRoot.activeSelection
+                        && (!readerRoot.useDirectPdf || readerRoot.pdfPositionLocked)
                     target: null
                     yAxis.enabled: false
                     onTranslationChanged: {
@@ -2277,27 +2769,168 @@ Item {
                                 color: "#666666"
                                 font.pixelSize: 13
                             }
+
+                            // Extracted PDF text overlay when Highlight Mode is active on Direct PDF
+                            Rectangle {
+                                id: pdfExtractPanel
+                                visible: readerRoot.useDirectPdf && readerRoot.highlightMode
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.bottom: parent.bottom
+                                anchors.margins: 8
+                                height: Math.min(parent.height * 0.42, 220)
+                                radius: 16
+                                color: readerRoot.theme.surface
+                                border.width: 1
+                                border.color: readerRoot.theme.outlineVariant
+                                z: 8
+
+                                ColumnLayout {
+                                    anchors.fill: parent
+                                    anchors.margins: 10
+                                    spacing: 6
+
+                                    Text {
+                                        text: qsTr("Extracted PDF text · Long-press any word to highlight")
+                                        color: readerRoot.theme.onSurfaceVariant
+                                        font.pixelSize: 11
+                                        font.weight: Font.DemiBold
+                                    }
+
+                                    Flickable {
+                                        id: pdfExtractFlick
+                                        Layout.fillWidth: true
+                                        Layout.fillHeight: true
+                                        contentWidth: width
+                                        contentHeight: pdfExtractText.implicitHeight + 16
+                                        clip: true
+                                        onContentYChanged: readerRoot.recomputeSelectionGeometry()
+
+                                        Canvas {
+                                            id: pdfExtractHighlightCanvas
+                                            x: pdfExtractText.x
+                                            y: pdfExtractText.y
+                                            width: pdfExtractText.width
+                                            height: Math.max(1, pdfExtractText.implicitHeight)
+                                            onPaint: readerRoot.paintHighlightsOnCanvas(pdfExtractHighlightCanvas, pdfExtractText, readerRoot.currentPage)
+                                        }
+
+                                        TextEdit {
+                                            id: pdfExtractText
+                                            width: pdfExtractFlick.width
+                                            readOnly: true
+                                            selectByMouse: false
+                                            activeFocusOnPress: false
+                                            textFormat: TextEdit.PlainText
+                                            text: {
+                                                if (!readerRoot.useDirectPdf || !readerRoot.highlightMode) return ""
+                                                var pages = readerRoot.getSearchablePages()
+                                                return (readerRoot.currentPage < pages.length) ? String(pages[readerRoot.currentPage] || "") : ""
+                                            }
+                                            color: readerRoot.theme.onSurface
+                                            font.family: readerRoot.resolvedFontFamily
+                                            font.pixelSize: 13
+                                            wrapMode: TextEdit.WordWrap
+                                            onTextChanged: pdfExtractHighlightCanvas.requestPaint()
+                                            onWidthChanged: {
+                                                pdfExtractHighlightCanvas.requestPaint()
+                                                readerRoot.recomputeSelectionGeometry()
+                                            }
+
+                                            MouseArea {
+                                                anchors.fill: parent
+                                                pressAndHoldInterval: 380
+                                                property bool longPressActive: false
+                                                onPressed: longPressActive = false
+                                                onPressAndHold: function(mouse) {
+                                                    longPressActive = readerRoot.beginWordLongPressSelection(pdfExtractText, readerRoot.currentPage, "pdf", mouse.x, mouse.y)
+                                                }
+                                                onReleased: {
+                                                    if (longPressActive) {
+                                                        longPressActive = false
+                                                        readerRoot.revealSelectionHandles()
+                                                    }
+                                                }
+                                                onClicked: function(mouse) {
+                                                    if (!longPressActive) {
+                                                        readerRoot.handleTextTapSelection(pdfExtractText, readerRoot.currentPage, "pdf", mouse.x, mouse.y)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
 
                         // Reflowable book text rendering (EPUB, MOBI, or PDF with Direct PDF off)
                         Flickable {
+                            id: leftPageFlick
                             visible: !readerRoot.useDirectPdf
                             anchors.fill: parent
                             anchors.margins: readerRoot.marginPx
                             contentWidth: width
                             contentHeight: leftPageText.implicitHeight + 24
                             clip: true
+                            onContentYChanged: readerRoot.recomputeSelectionGeometry()
 
-                            Text {
+                            Canvas {
+                                id: leftHighlightCanvas
+                                x: leftPageText.x
+                                y: leftPageText.y
+                                width: leftPageText.width
+                                height: Math.max(1, leftPageText.implicitHeight)
+                                onPaint: readerRoot.paintHighlightsOnCanvas(leftHighlightCanvas, leftPageText, readerRoot.currentPage)
+                            }
+
+                            TextEdit {
                                 id: leftPageText
                                 width: parent.width
+                                readOnly: true
+                                selectByMouse: false
+                                activeFocusOnPress: false
+                                textFormat: TextEdit.PlainText
                                 text: readerRoot.currentPage < readerRoot.pageList.length ? readerRoot.pageList[readerRoot.currentPage] : ""
                                 color: readerRoot.theme.paperForeground
                                 font.family: readerRoot.resolvedFontFamily
                                 font.pixelSize: Math.max(11, Math.round(Number(readerRoot.settings.fontSize) * readerRoot.zoomFactor))
-                                lineHeight: Number(readerRoot.settings.lineHeight)
-                                horizontalAlignment: readerRoot.settings.textAlign === "justify" ? Text.AlignJustify : Text.AlignLeft
-                                wrapMode: Text.WordWrap
+                                horizontalAlignment: readerRoot.settings.textAlign === "justify" ? TextEdit.AlignJustify : TextEdit.AlignLeft
+                                wrapMode: TextEdit.WordWrap
+                                onTextChanged: leftHighlightCanvas.requestPaint()
+                                onWidthChanged: {
+                                    leftHighlightCanvas.requestPaint()
+                                    readerRoot.recomputeSelectionGeometry()
+                                }
+                                onImplicitHeightChanged: leftHighlightCanvas.requestPaint()
+
+                                MouseArea {
+                                    anchors.fill: parent
+                                    pressAndHoldInterval: 380
+                                    propagateComposedEvents: !readerRoot.highlightMode && !readerRoot.activeSelection
+                                    property bool longPressActive: false
+
+                                    onPressed: function(mouse) {
+                                        longPressActive = false
+                                        if (!readerRoot.highlightMode && !readerRoot.activeSelection) {
+                                            mouse.accepted = true
+                                        }
+                                    }
+                                    onPressAndHold: function(mouse) {
+                                        if (!readerRoot.highlightMode) return
+                                        longPressActive = readerRoot.beginWordLongPressSelection(leftPageText, readerRoot.currentPage, "left", mouse.x, mouse.y)
+                                    }
+                                    onReleased: {
+                                        if (longPressActive) {
+                                            longPressActive = false
+                                            readerRoot.revealSelectionHandles()
+                                        }
+                                    }
+                                    onClicked: function(mouse) {
+                                        if (!longPressActive) {
+                                            readerRoot.handleTextTapSelection(leftPageText, readerRoot.currentPage, "left", mouse.x, mouse.y)
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -2447,23 +3080,72 @@ Item {
                         }
 
                         Flickable {
+                            id: rightPageFlick
                             visible: !readerRoot.useDirectPdf
                             anchors.fill: parent
                             anchors.margins: readerRoot.marginPx
                             contentWidth: width
                             contentHeight: rightPageText.implicitHeight + 24
                             clip: true
+                            onContentYChanged: readerRoot.recomputeSelectionGeometry()
 
-                            Text {
+                            Canvas {
+                                id: rightHighlightCanvas
+                                x: rightPageText.x
+                                y: rightPageText.y
+                                width: rightPageText.width
+                                height: Math.max(1, rightPageText.implicitHeight)
+                                onPaint: readerRoot.paintHighlightsOnCanvas(rightHighlightCanvas, rightPageText, readerRoot.currentPage + 1)
+                            }
+
+                            TextEdit {
                                 id: rightPageText
                                 width: parent.width
+                                readOnly: true
+                                selectByMouse: false
+                                activeFocusOnPress: false
+                                textFormat: TextEdit.PlainText
                                 text: (readerRoot.currentPage + 1) < readerRoot.pageList.length ? readerRoot.pageList[readerRoot.currentPage + 1] : ""
                                 color: readerRoot.theme.paperForeground
                                 font.family: readerRoot.resolvedFontFamily
                                 font.pixelSize: Math.max(11, Math.round(Number(readerRoot.settings.fontSize) * readerRoot.zoomFactor))
-                                lineHeight: Number(readerRoot.settings.lineHeight)
-                                horizontalAlignment: readerRoot.settings.textAlign === "justify" ? Text.AlignJustify : Text.AlignLeft
-                                wrapMode: Text.WordWrap
+                                horizontalAlignment: readerRoot.settings.textAlign === "justify" ? TextEdit.AlignJustify : TextEdit.AlignLeft
+                                wrapMode: TextEdit.WordWrap
+                                onTextChanged: rightHighlightCanvas.requestPaint()
+                                onWidthChanged: {
+                                    rightHighlightCanvas.requestPaint()
+                                    readerRoot.recomputeSelectionGeometry()
+                                }
+                                onImplicitHeightChanged: rightHighlightCanvas.requestPaint()
+
+                                MouseArea {
+                                    anchors.fill: parent
+                                    pressAndHoldInterval: 380
+                                    propagateComposedEvents: !readerRoot.highlightMode && !readerRoot.activeSelection
+                                    property bool longPressActive: false
+
+                                    onPressed: function(mouse) {
+                                        longPressActive = false
+                                        if (!readerRoot.highlightMode && !readerRoot.activeSelection) {
+                                            mouse.accepted = true
+                                        }
+                                    }
+                                    onPressAndHold: function(mouse) {
+                                        if (!readerRoot.highlightMode) return
+                                        longPressActive = readerRoot.beginWordLongPressSelection(rightPageText, readerRoot.currentPage + 1, "right", mouse.x, mouse.y)
+                                    }
+                                    onReleased: {
+                                        if (longPressActive) {
+                                            longPressActive = false
+                                            readerRoot.revealSelectionHandles()
+                                        }
+                                    }
+                                    onClicked: function(mouse) {
+                                        if (!longPressActive) {
+                                            readerRoot.handleTextTapSelection(rightPageText, readerRoot.currentPage + 1, "right", mouse.x, mouse.y)
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -2705,18 +3387,55 @@ Item {
                 spacing: 6
 
                 Rectangle {
+                    id: hlBtn
+                    readonly property bool hlActive: readerRoot.highlightMode || highlightColorPopup.visible
                     implicitWidth: hlRow.implicitWidth + 18
                     implicitHeight: 40
                     radius: 20
-                    color: readerRoot.theme.surfaceLow
+                    color: hlActive ? readerRoot.theme.primaryContainer : readerRoot.theme.surfaceLow
+                    border.width: hlActive ? 1 : 0
+                    border.color: readerRoot.theme.primary
                     Row {
                         id: hlRow
                         anchors.centerIn: parent
                         spacing: 6
-                        M3Icon { name: "highlight"; iconColor: readerRoot.theme.onSurface; width: 16; height: 16; anchors.verticalCenter: parent.verticalCenter }
-                        Text { visible: readerRoot.width >= 480; text: qsTr("Highlight"); color: readerRoot.theme.onSurface; font.pixelSize: 12; font.weight: Font.Medium; anchors.verticalCenter: parent.verticalCenter }
+                        M3Icon {
+                            name: "highlight"
+                            iconColor: hlBtn.hlActive ? readerRoot.theme.onPrimaryContainer : readerRoot.theme.onSurface
+                            width: 16
+                            height: 16
+                            anchors.verticalCenter: parent.verticalCenter
+                        }
+                        Text {
+                            visible: readerRoot.width >= 480
+                            text: qsTr("Highlight")
+                            color: hlBtn.hlActive ? readerRoot.theme.onPrimaryContainer : readerRoot.theme.onSurface
+                            font.pixelSize: 12
+                            font.weight: hlBtn.hlActive ? Font.DemiBold : Font.Medium
+                            anchors.verticalCenter: parent.verticalCenter
+                        }
+                        Rectangle {
+                            visible: readerRoot.highlightMode
+                            width: 10
+                            height: 10
+                            radius: 5
+                            color: readerRoot.highlightSwatchHex(readerRoot.activeHighlightColor)
+                            border.width: 1
+                            border.color: "#44000000"
+                            anchors.verticalCenter: parent.verticalCenter
+                        }
                     }
-                    MouseArea { anchors.fill: parent; onClicked: highlightPopup.open() }
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            brightnessPopup.close()
+                            zoomPopup.close()
+                            bookmarksPopup.close()
+                            searchMenuPopup.close()
+                            highlightColorPopup.visible ? highlightColorPopup.close() : highlightColorPopup.open()
+                        }
+                    }
                 }
 
                 Rectangle {
@@ -2731,7 +3450,16 @@ Item {
                         M3Icon { name: "note"; iconColor: readerRoot.theme.onSurface; width: 16; height: 16; anchors.verticalCenter: parent.verticalCenter }
                         Text { visible: readerRoot.width >= 480; text: qsTr("Note"); color: readerRoot.theme.onSurface; font.pixelSize: 12; font.weight: Font.Medium; anchors.verticalCenter: parent.verticalCenter }
                     }
-                    MouseArea { anchors.fill: parent; onClicked: notePopup.open() }
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            highlightColorPopup.close()
+                            readerRoot.noteTargetPage = readerRoot.currentPage
+                            readerRoot.noteQuoteDraft = ""
+                            notePopup.open()
+                        }
+                    }
                 }
 
                 Rectangle {
@@ -2750,6 +3478,7 @@ Item {
                         anchors.fill: parent
                         onClicked: {
                             zoomPopup.close()
+                            highlightColorPopup.close()
                             brightnessPopup.visible ? brightnessPopup.close() : brightnessPopup.open()
                         }
                     }
@@ -2788,6 +3517,7 @@ Item {
                         cursorShape: Qt.PointingHandCursor
                         onClicked: {
                             brightnessPopup.close()
+                            highlightColorPopup.close()
                             zoomPopup.visible ? zoomPopup.close() : zoomPopup.open()
                         }
                     }
@@ -2886,6 +3616,289 @@ Item {
                             if ((readerRoot.currentPage + (readerRoot.twoPageMode ? 2 : 1)) < readerRoot.totalPageCount) {
                                 readerRoot.stepPage(readerRoot.twoPageMode ? 2 : 1)
                             }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Text Selection Handles + Floating Action Menu Overlay (appears on release after long-pressing a word)
+    Item {
+        id: selectionOverlay
+        anchors.fill: parent
+        z: 50
+        visible: !!readerRoot.activeSelection && readerRoot.activeSelection.handlesVisible && readerRoot.selectionGeometry.valid
+
+        readonly property color handleTint: readerRoot.highlightSolidColor(readerRoot.activeSelection ? readerRoot.activeSelection.color : readerRoot.activeHighlightColor)
+
+        // Start vertical caret
+        Rectangle {
+            x: readerRoot.selectionGeometry.startX - 1
+            y: readerRoot.selectionGeometry.startTop
+            width: 2
+            height: Math.max(14, readerRoot.selectionGeometry.startBottom - readerRoot.selectionGeometry.startTop)
+            radius: 1
+            color: selectionOverlay.handleTint
+        }
+
+        // End vertical caret
+        Rectangle {
+            x: readerRoot.selectionGeometry.endX - 1
+            y: readerRoot.selectionGeometry.endTop
+            width: 2
+            height: Math.max(14, readerRoot.selectionGeometry.endBottom - readerRoot.selectionGeometry.endTop)
+            radius: 1
+            color: selectionOverlay.handleTint
+        }
+
+        // Draggable Start Teardrop Handle
+        Item {
+            id: startHandleItem
+            x: readerRoot.selectionGeometry.startX - 28
+            y: readerRoot.selectionGeometry.startBottom - 4
+            width: 44
+            height: 44
+
+            Canvas {
+                anchors.right: parent.right
+                anchors.rightMargin: 10
+                anchors.top: parent.top
+                anchors.topMargin: 4
+                width: 22
+                height: 22
+                property color fillCol: selectionOverlay.handleTint
+                onFillColChanged: requestPaint()
+                onPaint: {
+                    var ctx = getContext("2d")
+                    ctx.reset()
+                    ctx.clearRect(0, 0, width, height)
+                    ctx.beginPath()
+                    ctx.moveTo(20, 2)
+                    ctx.lineTo(20, 12)
+                    ctx.arc(11, 12, 9, 0, Math.PI * 1.5, false)
+                    ctx.closePath()
+                    ctx.fillStyle = fillCol
+                    ctx.fill()
+                    ctx.lineWidth = 2
+                    ctx.strokeStyle = "#ffffff"
+                    ctx.stroke()
+                }
+            }
+
+            MouseArea {
+                anchors.fill: parent
+                preventStealing: true
+                cursorShape: Qt.SizeHorCursor
+                onPressed: readerRoot.activeDragHandle = "start"
+                onPositionChanged: function(mouse) {
+                    var p = startHandleItem.mapToItem(readerRoot, mouse.x, mouse.y)
+                    readerRoot.dragSelectionHandle(readerRoot.activeDragHandle || "start", p.x, p.y)
+                }
+                onReleased: readerRoot.activeDragHandle = ""
+            }
+        }
+
+        // Draggable End Teardrop Handle
+        Item {
+            id: endHandleItem
+            x: readerRoot.selectionGeometry.endX - 16
+            y: readerRoot.selectionGeometry.endBottom - 4
+            width: 44
+            height: 44
+
+            Canvas {
+                anchors.left: parent.left
+                anchors.leftMargin: 10
+                anchors.top: parent.top
+                anchors.topMargin: 4
+                width: 22
+                height: 22
+                property color fillCol: selectionOverlay.handleTint
+                onFillColChanged: requestPaint()
+                onPaint: {
+                    var ctx = getContext("2d")
+                    ctx.reset()
+                    ctx.clearRect(0, 0, width, height)
+                    ctx.beginPath()
+                    ctx.moveTo(2, 2)
+                    ctx.lineTo(11, 2)
+                    ctx.arc(11, 12, 9, -Math.PI * 0.5, Math.PI, false)
+                    ctx.closePath()
+                    ctx.fillStyle = fillCol
+                    ctx.fill()
+                    ctx.lineWidth = 2
+                    ctx.strokeStyle = "#ffffff"
+                    ctx.stroke()
+                }
+            }
+
+            MouseArea {
+                anchors.fill: parent
+                preventStealing: true
+                cursorShape: Qt.SizeHorCursor
+                onPressed: readerRoot.activeDragHandle = "end"
+                onPositionChanged: function(mouse) {
+                    var p = endHandleItem.mapToItem(readerRoot, mouse.x, mouse.y)
+                    readerRoot.dragSelectionHandle(readerRoot.activeDragHandle || "end", p.x, p.y)
+                }
+                onReleased: readerRoot.activeDragHandle = ""
+            }
+        }
+
+        // Floating Action Menu below the selection: Color switcher + Done, Cancel / Remove highlight / Add a note
+        Rectangle {
+            id: selectionActionMenu
+            width: Math.min(readerRoot.width - 24, 348)
+            height: selectionMenuCol.implicitHeight + 18
+            radius: 18
+            color: readerRoot.theme.surface
+            border.width: 1
+            border.color: readerRoot.theme.outlineVariant
+
+            readonly property real centerX: (readerRoot.selectionGeometry.minLeft + readerRoot.selectionGeometry.maxRight) * 0.5
+            x: Math.max(12, Math.min(readerRoot.width - width - 12, centerX - width * 0.5))
+            y: {
+                var belowY = readerRoot.selectionGeometry.maxBottom + 36
+                if (belowY + height <= readerRoot.height - 74) {
+                    return belowY
+                }
+                return Math.max(64, readerRoot.selectionGeometry.minTop - height - 12)
+            }
+
+            ColumnLayout {
+                id: selectionMenuCol
+                anchors.fill: parent
+                anchors.margins: 9
+                spacing: 8
+
+                // Top strip: live color dots + Done
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+
+                    Row {
+                        spacing: 8
+                        Repeater {
+                            model: [
+                                { id: "amber", hex: "#f5c451" },
+                                { id: "mint", hex: "#6dc792" },
+                                { id: "sky", hex: "#6bb4f5" },
+                                { id: "rose", hex: "#ef8aa0" }
+                            ]
+                            delegate: Rectangle {
+                                required property var modelData
+                                readonly property bool sel: readerRoot.activeSelection && readerRoot.activeSelection.color === modelData.id
+                                width: 22
+                                height: 22
+                                radius: 11
+                                color: modelData.hex
+                                border.width: sel ? 2.5 : 1
+                                border.color: sel ? readerRoot.theme.onSurface : "#33000000"
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: readerRoot.changeActiveSelectionColor(modelData.id)
+                                }
+                            }
+                        }
+                    }
+
+                    Item { Layout.fillWidth: true }
+
+                    Rectangle {
+                        implicitWidth: doneRow.implicitWidth + 16
+                        implicitHeight: 26
+                        radius: 13
+                        color: readerRoot.theme.primary
+
+                        Row {
+                            id: doneRow
+                            anchors.centerIn: parent
+                            spacing: 4
+                            M3Icon { name: "check"; iconColor: readerRoot.theme.onPrimary; width: 12; height: 12; anchors.verticalCenter: parent.verticalCenter }
+                            Text { text: qsTr("Done"); color: readerRoot.theme.onPrimary; font.pixelSize: 11; font.weight: Font.DemiBold; anchors.verticalCenter: parent.verticalCenter }
+                        }
+
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: readerRoot.clearActiveSelection()
+                        }
+                    }
+                }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    height: 1
+                    color: readerRoot.theme.outlineVariant
+                    opacity: 0.5
+                }
+
+                // Bottom row: Cancel / Remove highlight / Add a note
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 4
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        implicitHeight: 34
+                        radius: 12
+                        color: cancelSelArea.pressed ? readerRoot.theme.surfaceHigh : "transparent"
+
+                        Row {
+                            anchors.centerIn: parent
+                            spacing: 4
+                            M3Icon { name: "close"; iconColor: readerRoot.theme.onSurfaceVariant; width: 13; height: 13; anchors.verticalCenter: parent.verticalCenter }
+                            Text { text: qsTr("Cancel"); color: readerRoot.theme.onSurfaceVariant; font.pixelSize: 12; font.weight: Font.Medium; anchors.verticalCenter: parent.verticalCenter }
+                        }
+
+                        MouseArea {
+                            id: cancelSelArea
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: readerRoot.cancelActiveSelection()
+                        }
+                    }
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        implicitHeight: 34
+                        radius: 12
+                        color: removeSelArea.pressed ? "#22dc2626" : "transparent"
+
+                        Row {
+                            anchors.centerIn: parent
+                            spacing: 4
+                            M3Icon { name: "trash"; iconColor: "#dc2626"; width: 13; height: 13; anchors.verticalCenter: parent.verticalCenter }
+                            Text { text: readerRoot.width >= 380 ? qsTr("Remove highlight") : qsTr("Remove"); color: "#dc2626"; font.pixelSize: 12; font.weight: Font.Medium; anchors.verticalCenter: parent.verticalCenter }
+                        }
+
+                        MouseArea {
+                            id: removeSelArea
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: readerRoot.removeActiveSelection()
+                        }
+                    }
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        implicitHeight: 34
+                        radius: 12
+                        color: readerRoot.theme.secondaryContainer
+
+                        Row {
+                            anchors.centerIn: parent
+                            spacing: 4
+                            M3Icon { name: "note"; iconColor: readerRoot.theme.onSecondaryContainer; width: 13; height: 13; anchors.verticalCenter: parent.verticalCenter }
+                            Text { text: qsTr("Add a note"); color: readerRoot.theme.onSecondaryContainer; font.pixelSize: 12; font.weight: Font.DemiBold; anchors.verticalCenter: parent.verticalCenter }
+                        }
+
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: readerRoot.addNoteFromActiveSelection()
                         }
                     }
                 }

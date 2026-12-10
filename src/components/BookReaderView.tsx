@@ -26,7 +26,17 @@ import {
 } from 'lucide-react';
 import { BookmarksPopover } from './BookmarksPopover';
 import { DirectPdfViewport } from './DirectPdfViewport';
+import {
+  HighlightSelectionOverlay,
+  type SelectionHandleGeometry,
+} from './HighlightSelectionOverlay';
 import { searchBookPages } from '../lib/bookSearch';
+import {
+  buildParagraphHighlightSegments,
+  resizeSelectionByHandle,
+  resolveHighlightRange,
+  tokenizeParagraph,
+} from '../lib/highlightSelection';
 import {
   downloadAllNotesAsSeparateFilesZip,
   downloadSeparateNoteFile,
@@ -83,7 +93,13 @@ interface BookReaderViewProps {
     pageNumber: number,
     paragraphIndex: number,
     excerpt: string,
-    color: HighlightColor
+    color: HighlightColor,
+    startOffset?: number,
+    endOffset?: number
+  ) => string;
+  onUpdateHighlight: (
+    highlightId: string,
+    patch: Partial<Pick<Highlight, 'startOffset' | 'endOffset' | 'excerpt' | 'color'>>
   ) => void;
   onRemoveHighlight: (highlightId: string) => void;
   onToggleBookmark: (pageNumber: number) => void;
@@ -186,6 +202,7 @@ export function BookReaderView({
   onPageChange,
   onUpdateSettings,
   onAddHighlight,
+  onUpdateHighlight,
   onRemoveHighlight,
   onToggleBookmark,
   onUpdateBookmarkLabel,
@@ -208,6 +225,26 @@ export function BookReaderView({
   const transitionTimerRef = useRef<number | null>(null);
   const [highlightMode, setHighlightMode] = useState(false);
   const [highlightColor, setHighlightColor] = useState<HighlightColor>('amber');
+  const [showHighlightColorPopover, setShowHighlightColorPopover] = useState(false);
+  const [activeTextSelection, setActiveTextSelection] = useState<{
+    pageIndex: number;
+    paragraphIndex: number;
+    paragraphText: string;
+    start: number;
+    end: number;
+    color: HighlightColor;
+    highlightId: string;
+    isNew: boolean;
+    previousSnapshot?: {
+      startOffset?: number;
+      endOffset?: number;
+      excerpt: string;
+      color: HighlightColor;
+    };
+    handlesVisible: boolean;
+  } | null>(null);
+  const [selectionGeometry, setSelectionGeometry] =
+    useState<SelectionHandleGeometry | null>(null);
   const [showToc, setShowToc] = useState(false);
   const [showNotesDrawer, setShowNotesDrawer] = useState(false);
   const [showBrightnessPopover, setShowBrightnessPopover] = useState(false);
@@ -232,6 +269,15 @@ export function BookReaderView({
   const searchHeaderRef = useRef<HTMLDivElement | null>(null);
   const bookmarksPopoverRef = useRef<HTMLDivElement | null>(null);
   const bookmarkButtonRef = useRef<HTMLButtonElement | null>(null);
+  const highlightColorPopoverRef = useRef<HTMLDivElement | null>(null);
+  const highlightButtonRef = useRef<HTMLButtonElement | null>(null);
+  const selectionMenuRef = useRef<HTMLDivElement | null>(null);
+  const wordLongPressTimerRef = useRef<number | null>(null);
+  const wordLongPressStartRef = useRef<{ x: number; y: number } | null>(null);
+  const wordLongPressEngagedRef = useRef(false);
+  const activeHandleDragRef = useRef<'start' | 'end' | null>(null);
+  const activeTextSelectionRef = useRef(activeTextSelection);
+  activeTextSelectionRef.current = activeTextSelection;
   const bookmarkLongPressTimerRef = useRef<number | null>(null);
   const bookmarkLongPressedRef = useRef(false);
   const navLongPressTimerRef = useRef<number | null>(null);
@@ -422,6 +468,8 @@ export function BookReaderView({
         setShowZoomPopover(false);
         setShowSearchMenu(false);
         setShowBookmarksPopover(false);
+        setShowHighlightColorPopover(false);
+        setActiveTextSelection(null);
         return;
       }
       const tag = (e.target as HTMLElement | null)?.tagName;
@@ -466,6 +514,42 @@ export function BookReaderView({
     return () => document.removeEventListener('pointerdown', onPointerDownOutside);
   }, [showBookmarksPopover]);
 
+  // Close highlight color picker when clicking outside of it and the Highlight button
+  useEffect(() => {
+    if (!showHighlightColorPopover) return;
+    const onPointerDownOutside = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (!target) return;
+      if (highlightColorPopoverRef.current?.contains(target)) return;
+      if (highlightButtonRef.current?.contains(target)) return;
+      setShowHighlightColorPopover(false);
+    };
+    document.addEventListener('pointerdown', onPointerDownOutside);
+    return () => document.removeEventListener('pointerdown', onPointerDownOutside);
+  }, [showHighlightColorPopover]);
+
+  // Dismiss selection handles when clicking outside handles and menu (keeps the highlight)
+  useEffect(() => {
+    if (!activeTextSelection?.handlesVisible) return;
+    const onPointerDownOutside = (e: PointerEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      if (selectionMenuRef.current?.contains(target)) return;
+      if (target.closest('[data-testid="selection-handle-start"], [data-testid="selection-handle-end"]')) {
+        return;
+      }
+      if (target.closest('[data-hl-token="1"]')) return;
+      setActiveTextSelection(null);
+    };
+    document.addEventListener('pointerdown', onPointerDownOutside);
+    return () => document.removeEventListener('pointerdown', onPointerDownOutside);
+  }, [activeTextSelection?.handlesVisible]);
+
+  // Dismiss selection handles on page change
+  useEffect(() => {
+    setActiveTextSelection(null);
+  }, [book.currentPage, book.id]);
+
   // Clear pending long-press timers on unmount
   useEffect(() => {
     return () => {
@@ -474,6 +558,9 @@ export function BookReaderView({
       }
       if (bookmarkLongPressTimerRef.current !== null) {
         window.clearTimeout(bookmarkLongPressTimerRef.current);
+      }
+      if (wordLongPressTimerRef.current !== null) {
+        window.clearTimeout(wordLongPressTimerRef.current);
       }
     };
   }, []);
@@ -695,7 +782,19 @@ export function BookReaderView({
     if (!settings.swipePageTurnEnabled) return;
     // In Direct PDF mode: unlocked = drag to position page; locked = swipe to turn pages with saved framing!
     if (isShowingDirectPdf && !pdfPositionLocked) return;
-    if (showToc || showNotesDrawer || showBrightnessPopover || showZoomPopover || showSearchMenu || showBookmarksPopover) return;
+    if (
+      showToc ||
+      showNotesDrawer ||
+      showBrightnessPopover ||
+      showZoomPopover ||
+      showSearchMenu ||
+      showBookmarksPopover ||
+      showHighlightColorPopover ||
+      highlightMode ||
+      activeTextSelection
+    ) {
+      return;
+    }
     if (swipeState.phase === 'settling') return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
 
@@ -868,28 +967,456 @@ export function BookReaderView({
     }, durationMs + 15);
   };
 
-  const handleParagraphInteract = (
-    pageNumber: number,
-    paragraphIndex: number,
-    paragraphText: string
-  ) => {
-    if (!highlightMode) return;
+  // Measure DOM bounding rects of the active selected word/phrase so handles & menu track it accurately
+  const measureActiveSelection = useCallback(() => {
+    const sel = activeTextSelectionRef.current;
+    if (!sel || !sel.handlesVisible) {
+      setSelectionGeometry(null);
+      return;
+    }
+    const selector = `[data-hl-token="1"][data-hl-page="${sel.pageIndex}"][data-hl-para="${sel.paragraphIndex}"]`;
+    const nodes = Array.from(document.querySelectorAll<HTMLElement>(selector));
+    const selectedNodes = nodes.filter((el) => {
+      const s = Number(el.dataset.hlStart);
+      const e = Number(el.dataset.hlEnd);
+      return !Number.isNaN(s) && !Number.isNaN(e) && e > sel.start && s < sel.end;
+    });
 
-    const existing = highlights.find(
-      (h) => h.pageNumber === pageNumber && h.paragraphIndex === paragraphIndex
-    );
-    if (existing) {
-      onRemoveHighlight(existing.id);
+    if (selectedNodes.length === 0) {
+      setSelectionGeometry(null);
       return;
     }
 
-    const selection = window.getSelection()?.toString().trim();
-    const excerpt =
-      selection && selection.length > 4 && paragraphText.includes(selection)
-        ? selection
-        : paragraphText.slice(0, 180);
+    const firstRect = selectedNodes[0].getBoundingClientRect();
+    const lastRect = selectedNodes[selectedNodes.length - 1].getBoundingClientRect();
+    let minLeft = firstRect.left;
+    let maxRight = lastRect.right;
+    let minTop = firstRect.top;
+    let maxBottom = lastRect.bottom;
+    for (const node of selectedNodes) {
+      const r = node.getBoundingClientRect();
+      if (r.width === 0 && r.height === 0) continue;
+      if (r.left < minLeft) minLeft = r.left;
+      if (r.right > maxRight) maxRight = r.right;
+      if (r.top < minTop) minTop = r.top;
+      if (r.bottom > maxBottom) maxBottom = r.bottom;
+    }
 
-    onAddHighlight(pageNumber, paragraphIndex, excerpt, highlightColor);
+    setSelectionGeometry({
+      startX: firstRect.left,
+      startTop: firstRect.top,
+      startBottom: firstRect.bottom,
+      endX: lastRect.right,
+      endTop: lastRect.top,
+      endBottom: lastRect.bottom,
+      minLeft,
+      maxRight,
+      minTop,
+      maxBottom,
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!activeTextSelection?.handlesVisible) {
+      setSelectionGeometry(null);
+      return;
+    }
+    let resizeRaf = 0;
+    const scheduleMeasure = () => {
+      window.cancelAnimationFrame(resizeRaf);
+      resizeRaf = window.requestAnimationFrame(() => {
+        measureActiveSelection();
+      });
+    };
+    const raf = window.requestAnimationFrame(measureActiveSelection);
+    window.addEventListener('resize', scheduleMeasure);
+    window.addEventListener('scroll', measureActiveSelection, true);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.cancelAnimationFrame(resizeRaf);
+      window.removeEventListener('resize', scheduleMeasure);
+      window.removeEventListener('scroll', measureActiveSelection, true);
+    };
+  }, [activeTextSelection, measureActiveSelection, spreadMode, zoomFactor, settings.fontSize, settings.lineHeight]);
+
+  // On pointer release after a long-press on a word, reveal the start/end handles and floating menu
+  useEffect(() => {
+    const handleGlobalRelease = () => {
+      if (wordLongPressTimerRef.current !== null) {
+        window.clearTimeout(wordLongPressTimerRef.current);
+        wordLongPressTimerRef.current = null;
+      }
+      wordLongPressStartRef.current = null;
+      if (wordLongPressEngagedRef.current) {
+        wordLongPressEngagedRef.current = false;
+        setActiveTextSelection((prev) =>
+          prev ? { ...prev, handlesVisible: true } : null
+        );
+      }
+    };
+    window.addEventListener('pointerup', handleGlobalRelease);
+    window.addEventListener('pointercancel', handleGlobalRelease);
+    return () => {
+      window.removeEventListener('pointerup', handleGlobalRelease);
+      window.removeEventListener('pointercancel', handleGlobalRelease);
+    };
+  }, []);
+
+  const cancelWordLongPress = () => {
+    if (wordLongPressTimerRef.current !== null) {
+      window.clearTimeout(wordLongPressTimerRef.current);
+      wordLongPressTimerRef.current = null;
+    }
+    wordLongPressStartRef.current = null;
+  };
+
+  const handleTokenPointerDown = (
+    e: React.PointerEvent<HTMLSpanElement>,
+    pageNumber: number,
+    paragraphIndex: number,
+    paragraphText: string,
+    tokenStart: number,
+    tokenEnd: number,
+    existingHighlight: Highlight | null
+  ) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (!highlightMode && !existingHighlight) return;
+
+    cancelWordLongPress();
+    wordLongPressEngagedRef.current = false;
+    wordLongPressStartRef.current = { x: e.clientX, y: e.clientY };
+
+    wordLongPressTimerRef.current = window.setTimeout(() => {
+      wordLongPressTimerRef.current = null;
+      wordLongPressEngagedRef.current = true;
+
+      if (existingHighlight) {
+        const range = resolveHighlightRange(paragraphText, existingHighlight);
+        setHighlightColor(existingHighlight.color);
+        setActiveTextSelection({
+          pageIndex: pageNumber,
+          paragraphIndex,
+          paragraphText,
+          start: range.start,
+          end: range.end,
+          color: existingHighlight.color,
+          highlightId: existingHighlight.id,
+          isNew: false,
+          previousSnapshot: {
+            startOffset: existingHighlight.startOffset,
+            endOffset: existingHighlight.endOffset,
+            excerpt: existingHighlight.excerpt,
+            color: existingHighlight.color,
+          },
+          handlesVisible: false,
+        });
+      } else {
+        const excerpt = paragraphText.slice(tokenStart, tokenEnd).trim();
+        if (!excerpt) return;
+        const createdId = onAddHighlight(
+          pageNumber,
+          paragraphIndex,
+          excerpt,
+          highlightColor,
+          tokenStart,
+          tokenEnd
+        );
+        setActiveTextSelection({
+          pageIndex: pageNumber,
+          paragraphIndex,
+          paragraphText,
+          start: tokenStart,
+          end: tokenEnd,
+          color: highlightColor,
+          highlightId: createdId,
+          isNew: true,
+          handlesVisible: false,
+        });
+      }
+    }, 380);
+  };
+
+  const handleTokenPointerMove = (e: React.PointerEvent<HTMLSpanElement>) => {
+    if (!wordLongPressStartRef.current || wordLongPressTimerRef.current === null) return;
+    const dx = e.clientX - wordLongPressStartRef.current.x;
+    const dy = e.clientY - wordLongPressStartRef.current.y;
+    if (Math.hypot(dx, dy) > 10) {
+      cancelWordLongPress();
+    }
+  };
+
+  const handleExistingHighlightClick = (
+    pageNumber: number,
+    paragraphIndex: number,
+    paragraphText: string,
+    hl: Highlight
+  ) => {
+    if (wordLongPressEngagedRef.current) return;
+    const range = resolveHighlightRange(paragraphText, hl);
+    setHighlightColor(hl.color);
+    setActiveTextSelection({
+      pageIndex: pageNumber,
+      paragraphIndex,
+      paragraphText,
+      start: range.start,
+      end: range.end,
+      color: hl.color,
+      highlightId: hl.id,
+      isNew: false,
+      previousSnapshot: {
+        startOffset: hl.startOffset,
+        endOffset: hl.endOffset,
+        excerpt: hl.excerpt,
+        color: hl.color,
+      },
+      handlesVisible: true,
+    });
+  };
+
+  const findTokenRangeAtPoint = (
+    pageIndex: number,
+    paragraphIndex: number,
+    clientX: number,
+    clientY: number
+  ): { start: number; end: number } | null => {
+    const selector = `[data-hl-token="1"][data-hl-page="${pageIndex}"][data-hl-para="${paragraphIndex}"]`;
+    const nodes = Array.from(document.querySelectorAll<HTMLElement>(selector));
+    if (nodes.length === 0) return null;
+
+    // Slight upward offset so sliding a finger below the teardrop handle hits the text line naturally
+    const probeY = clientY - 14;
+    let bestNode: HTMLElement | null = null;
+    let bestScore = Infinity;
+
+    for (const node of nodes) {
+      const r = node.getBoundingClientRect();
+      if (r.width === 0 && r.height === 0) continue;
+      if (clientX >= r.left && clientX <= r.right && probeY >= r.top - 4 && probeY <= r.bottom + 4) {
+        bestNode = node;
+        break;
+      }
+      const dx = clientX < r.left ? r.left - clientX : clientX > r.right ? clientX - r.right : 0;
+      const dy = probeY < r.top ? r.top - probeY : probeY > r.bottom ? probeY - r.bottom : 0;
+      // Weight vertical line proximity strongly so horizontal drag stays on the intended line
+      const score = dy * 4 + dx;
+      if (score < bestScore) {
+        bestScore = score;
+        bestNode = node;
+      }
+    }
+
+    if (!bestNode) return null;
+    const start = Number(bestNode.dataset.hlStart);
+    const end = Number(bestNode.dataset.hlEnd);
+    if (Number.isNaN(start) || Number.isNaN(end)) return null;
+    return { start, end };
+  };
+
+  const handleSelectionHandleDragStart = (
+    handle: 'start' | 'end',
+    e: React.PointerEvent<HTMLDivElement>
+  ) => {
+    e.stopPropagation();
+    e.preventDefault();
+    activeHandleDragRef.current = handle;
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore synthetic pointer events
+    }
+  };
+
+  const handleSelectionHandleDragMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const handle = activeHandleDragRef.current;
+    const sel = activeTextSelectionRef.current;
+    if (!handle || !sel) return;
+    e.stopPropagation();
+
+    const targetToken = findTokenRangeAtPoint(
+      sel.pageIndex,
+      sel.paragraphIndex,
+      e.clientX,
+      e.clientY
+    );
+    if (!targetToken) return;
+
+    const resized = resizeSelectionByHandle(
+      { start: sel.start, end: sel.end },
+      handle,
+      targetToken
+    );
+    activeHandleDragRef.current = resized.activeHandle;
+
+    if (resized.range.start === sel.start && resized.range.end === sel.end) {
+      return;
+    }
+
+    const nextExcerpt = sel.paragraphText
+      .slice(resized.range.start, resized.range.end)
+      .trim();
+    if (!nextExcerpt) return;
+
+    setActiveTextSelection((prev) =>
+      prev
+        ? {
+            ...prev,
+            start: resized.range.start,
+            end: resized.range.end,
+          }
+        : null
+    );
+    onUpdateHighlight(sel.highlightId, {
+      startOffset: resized.range.start,
+      endOffset: resized.range.end,
+      excerpt: nextExcerpt,
+    });
+  };
+
+  const handleSelectionHandleDragEnd = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    activeHandleDragRef.current = null;
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // Ignore
+    }
+  };
+
+  const handleSelectionChangeColor = (nextColor: HighlightColor) => {
+    setHighlightColor(nextColor);
+    if (!activeTextSelection) return;
+    setActiveTextSelection((prev) => (prev ? { ...prev, color: nextColor } : null));
+    onUpdateHighlight(activeTextSelection.highlightId, { color: nextColor });
+  };
+
+  const handleSelectionCancel = () => {
+    if (!activeTextSelection) return;
+    if (activeTextSelection.isNew) {
+      onRemoveHighlight(activeTextSelection.highlightId);
+    } else if (activeTextSelection.previousSnapshot) {
+      onUpdateHighlight(
+        activeTextSelection.highlightId,
+        activeTextSelection.previousSnapshot
+      );
+    }
+    setActiveTextSelection(null);
+  };
+
+  const handleSelectionRemove = () => {
+    if (!activeTextSelection) return;
+    onRemoveHighlight(activeTextSelection.highlightId);
+    setActiveTextSelection(null);
+  };
+
+  const handleSelectionAddNote = () => {
+    if (!activeTextSelection) return;
+    const excerpt = activeTextSelection.paragraphText
+      .slice(activeTextSelection.start, activeTextSelection.end)
+      .trim();
+    setNotePageTarget(activeTextSelection.pageIndex);
+    setDraftQuote(excerpt);
+    setActiveTextSelection(null);
+    setShowNotesDrawer(true);
+    window.setTimeout(() => noteInputRef.current?.focus(), 60);
+  };
+
+  const renderInteractiveParagraphContent = (
+    pageIndex: number,
+    paragraphIndex: number,
+    paragraphText: string,
+    paragraphHighlights: Highlight[]
+  ) => {
+    const activeForThisPara =
+      activeTextSelection &&
+      activeTextSelection.pageIndex === pageIndex &&
+      activeTextSelection.paragraphIndex === paragraphIndex
+        ? {
+            start: activeTextSelection.start,
+            end: activeTextSelection.end,
+            color: activeTextSelection.color,
+            highlightId: activeTextSelection.highlightId,
+          }
+        : null;
+
+    const segments = buildParagraphHighlightSegments(
+      paragraphText,
+      paragraphHighlights,
+      activeForThisPara
+    );
+
+    return segments.map((seg, segIdx) => {
+      const swatch = seg.color
+        ? HIGHLIGHT_SWATCHES.find((s) => s.id === seg.color)
+        : null;
+      const segHighlight = seg.highlightId
+        ? paragraphHighlights.find((h) => h.id === seg.highlightId) ?? null
+        : null;
+      const subTokens = tokenizeParagraph(seg.text);
+
+      return subTokens.map((tok) => {
+        const absStart = seg.start + tok.start;
+        const absEnd = seg.start + tok.end;
+        const isWhitespaceOnly = !tok.isWord && /^\s+$/.test(tok.text);
+
+        if (isWhitespaceOnly) {
+          return (
+            <span
+              key={`${segIdx}-${absStart}`}
+              className={swatch ? `${swatch.bgClass} py-0.5` : undefined}
+            >
+              {tok.text}
+            </span>
+          );
+        }
+
+        return (
+          <span
+            key={`${segIdx}-${absStart}`}
+            data-hl-token="1"
+            data-hl-page={pageIndex}
+            data-hl-para={paragraphIndex}
+            data-hl-start={absStart}
+            data-hl-end={absEnd}
+            onPointerDown={(e) =>
+              handleTokenPointerDown(
+                e,
+                pageIndex,
+                paragraphIndex,
+                paragraphText,
+                absStart,
+                absEnd,
+                segHighlight
+              )
+            }
+            onPointerMove={handleTokenPointerMove}
+            onPointerLeave={cancelWordLongPress}
+            onContextMenu={(e) => {
+              if (highlightMode || segHighlight) e.preventDefault();
+            }}
+            onClick={(e) => {
+              if (segHighlight && !wordLongPressEngagedRef.current) {
+                e.stopPropagation();
+                handleExistingHighlightClick(
+                  pageIndex,
+                  paragraphIndex,
+                  paragraphText,
+                  segHighlight
+                );
+              }
+            }}
+            className={`${
+              swatch
+                ? `${swatch.bgClass} py-0.5 cursor-pointer`
+                : highlightMode
+                  ? 'cursor-text'
+                  : ''
+            }`}
+          >
+            {tok.text}
+          </span>
+        );
+      });
+    });
   };
 
   const handleNoteSubmit = (e: React.FormEvent) => {
@@ -996,24 +1523,26 @@ export function BookReaderView({
                 onViewportChange={updatePdfViewport}
               />
               {highlightMode && page.paragraphs.length > 0 && (
-                <div className="rounded-xl border border-dashed border-[var(--m3-outline-variant)] p-3 text-xs space-y-1.5">
+                <div className="rounded-xl border border-dashed border-[var(--m3-outline-variant)] p-3 text-xs space-y-1.5 select-none">
                   <p style={{ color: paper.muted }} className="font-semibold">
-                    Extracted PDF text (click to highlight):
+                    Extracted PDF text (long-press any word to highlight):
                   </p>
-                  {page.paragraphs.slice(0, 3).map((para, pIdx) => {
-                    const hl = pageHighlights.find((h) => h.paragraphIndex === pIdx);
-                    const hlBg = hl
-                      ? HIGHLIGHT_SWATCHES.find((s) => s.id === hl.color)?.bgClass ?? ''
-                      : '';
+                  {page.paragraphs.slice(0, 4).map((para, pIdx) => {
+                    const paraHls = pageHighlights.filter(
+                      (h) => h.paragraphIndex === pIdx
+                    );
                     return (
-                      <button
+                      <p
                         key={pIdx}
-                        type="button"
-                        onClick={() => handleParagraphInteract(pageIndex, pIdx, para)}
-                        className={`block w-full rounded px-2 py-1 text-left transition-colors hover:bg-black/5 ${hlBg}`}
+                        className="rounded px-2 py-1 text-left leading-relaxed"
                       >
-                        {para}
-                      </button>
+                        {renderInteractiveParagraphContent(
+                          pageIndex,
+                          pIdx,
+                          para,
+                          paraHls
+                        )}
+                      </p>
                     );
                   })}
                 </div>
@@ -1039,55 +1568,29 @@ export function BookReaderView({
 
               <div className="space-y-4">
                 {page.paragraphs.map((para, pIdx) => {
-                  const hl = pageHighlights.find((h) => h.paragraphIndex === pIdx);
-                  const swatch = hl
-                    ? HIGHLIGHT_SWATCHES.find((s) => s.id === hl.color)
-                    : null;
+                  const paraHls = pageHighlights.filter(
+                    (h) => h.paragraphIndex === pIdx
+                  );
 
                   return (
                     <div key={pIdx} className="group/para relative">
                       <p
-                        onClick={() => handleParagraphInteract(pageIndex, pIdx, para)}
                         style={{
                           fontSize: `${Math.max(11, Math.round(settings.fontSize * zoomFactor))}px`,
                           lineHeight: settings.lineHeight,
                           textAlign: settings.textAlign,
                         }}
                         className={`rounded-lg px-1.5 py-0.5 -mx-1.5 transition-colors ${
-                          highlightMode
-                            ? 'cursor-pointer hover:bg-[var(--m3-primary-container)]/35'
-                            : ''
-                        } ${swatch ? swatch.bgClass : ''}`}
+                          highlightMode ? 'select-none' : ''
+                        }`}
                       >
-                        {para}
+                        {renderInteractiveParagraphContent(
+                          pageIndex,
+                          pIdx,
+                          para,
+                          paraHls
+                        )}
                       </p>
-
-                      {hl && (
-                        <div className="mt-1 flex items-center gap-3 text-[11px] font-ui">
-                          <span style={{ color: paper.muted }}>
-                            Highlighted ({swatch?.label})
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setNotePageTarget(pageIndex);
-                              setDraftQuote(hl.excerpt);
-                              setShowNotesDrawer(true);
-                              setTimeout(() => noteInputRef.current?.focus(), 60);
-                            }}
-                            className="font-semibold text-[var(--m3-primary)] hover:underline"
-                          >
-                            Add note file
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onRemoveHighlight(hl.id)}
-                            className="text-red-600 dark:text-red-400 hover:underline"
-                          >
-                            Remove
-                          </button>
-                        </div>
-                      )}
                     </div>
                   );
                 })}
@@ -1576,41 +2079,6 @@ export function BookReaderView({
       {/* Main Reading Stage */}
       <main className="relative flex flex-1 items-center justify-center overflow-x-clip px-3 py-5 sm:px-6 sm:py-8 pb-28">
         <div className="book-stage relative w-full max-w-6xl">
-          {/* Highlight mode instruction strip */}
-          {highlightMode && (
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[var(--m3-primary-container)] px-4 py-2.5 text-xs text-[var(--m3-on-primary-container)]">
-              <span className="font-medium">
-                Highlight mode active: click any paragraph (or select text first) to mark it in{' '}
-                <strong>
-                  {HIGHLIGHT_SWATCHES.find((s) => s.id === highlightColor)?.label}
-                </strong>
-                .
-              </span>
-              <div className="flex items-center gap-1.5">
-                {HIGHLIGHT_SWATCHES.map((sw) => (
-                  <button
-                    key={sw.id}
-                    type="button"
-                    onClick={() => setHighlightColor(sw.id)}
-                    aria-pressed={highlightColor === sw.id}
-                    className={`inline-flex min-h-[32px] items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors ${
-                      highlightColor === sw.id
-                        ? 'bg-[var(--m3-surface)] text-[var(--m3-on-surface)] shadow-xs font-semibold'
-                        : 'hover:bg-black/5'
-                    }`}
-                  >
-                    <span
-                      style={{ backgroundColor: sw.dotColor }}
-                      className="h-2.5 w-2.5 rounded-full"
-                      aria-hidden="true"
-                    />
-                    {sw.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
           {/* Book Spread Canvas */}
           <div
             ref={stageContainerRef}
@@ -1993,27 +2461,117 @@ export function BookReaderView({
 
       {/* Material 3 Bottom Reader Toolbar (Highlighting, Notes, Brightness, Pagination) */}
       <div className="fixed inset-x-0 bottom-0 z-30 border-t border-[var(--m3-outline-variant)]/60 bg-[var(--m3-surface-low)]/95 backdrop-blur-md">
-        <div className="mx-auto flex h-14 sm:h-16 max-w-5xl flex-nowrap items-center justify-between gap-2 px-3 sm:px-6">
+        <div className="mx-auto flex h-14 sm:h-16 max-w-5xl flex-nowrap items-center justify-between gap-1 sm:gap-2 px-2 sm:px-6">
           {/* Left Tools: Highlight, Notes, Brightness, Zoom */}
-          <div className="flex items-center gap-1.5 sm:gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setHighlightMode((v) => !v);
-                setShowBrightnessPopover(false);
-                setShowZoomPopover(false);
-              }}
-              aria-pressed={highlightMode}
-              aria-label="Highlight"
-              className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-2 rounded-full px-3 sm:px-4 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap ${
-                highlightMode
-                  ? 'bg-[var(--m3-primary)] text-[var(--m3-on-primary)] font-semibold'
-                  : 'bg-[var(--m3-surface-container)] text-[var(--m3-on-surface)] hover:bg-[var(--m3-surface-high)]'
-              }`}
-            >
-              <Highlighter className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span className="hidden sm:inline">Highlight</span>
-            </button>
+          <div className="flex items-center gap-1 sm:gap-2">
+            <div className="relative">
+              <button
+                ref={highlightButtonRef}
+                type="button"
+                data-testid="reader-highlight-button"
+                onClick={() => {
+                  setShowBrightnessPopover(false);
+                  setShowZoomPopover(false);
+                  setShowSearchMenu(false);
+                  setShowBookmarksPopover(false);
+                  setShowHighlightColorPopover((v) => !v);
+                }}
+                aria-expanded={showHighlightColorPopover}
+                aria-pressed={highlightMode}
+                aria-label="Highlight"
+                className={`relative inline-flex h-[40px] w-[40px] sm:h-auto sm:w-auto sm:min-h-[44px] sm:min-w-[44px] items-center justify-center gap-2 rounded-full sm:px-4 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap ${
+                  highlightMode || showHighlightColorPopover
+                    ? 'bg-[var(--m3-primary)] text-[var(--m3-on-primary)] font-semibold'
+                    : 'bg-[var(--m3-surface-container)] text-[var(--m3-on-surface)] hover:bg-[var(--m3-surface-high)]'
+                }`}
+              >
+                <Highlighter className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span className="hidden sm:inline">Highlight</span>
+                {highlightMode && (
+                  <span
+                    style={{
+                      backgroundColor:
+                        HIGHLIGHT_SWATCHES.find((s) => s.id === highlightColor)?.dotColor ??
+                        '#eab308',
+                    }}
+                    className="absolute bottom-1 right-1 sm:static h-2.5 w-2.5 rounded-full ring-1 ring-white/95"
+                    aria-hidden="true"
+                  />
+                )}
+              </button>
+
+              {showHighlightColorPopover && (
+                <div
+                  ref={highlightColorPopoverRef}
+                  role="dialog"
+                  aria-label="Highlight color selector"
+                  data-testid="highlight-color-popover"
+                  className="absolute bottom-14 left-0 z-40 w-[268px] rounded-3xl border border-[var(--m3-outline-variant)] bg-[var(--m3-surface)] p-4 shadow-2xl space-y-3"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-[var(--m3-on-surface)]">
+                      Highlight Color
+                    </span>
+                    {highlightMode && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setHighlightMode(false);
+                          setActiveTextSelection(null);
+                          setShowHighlightColorPopover(false);
+                        }}
+                        className="rounded-full bg-[var(--m3-surface-container)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--m3-on-surface-variant)] hover:bg-[var(--m3-surface-high)] hover:text-[var(--m3-on-surface)]"
+                      >
+                        Turn off
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-4 gap-2">
+                    {HIGHLIGHT_SWATCHES.map((sw) => {
+                      const active = highlightMode && highlightColor === sw.id;
+                      return (
+                        <button
+                          key={sw.id}
+                          type="button"
+                          data-testid={`highlight-color-${sw.id}`}
+                          onClick={() => {
+                            setHighlightColor(sw.id);
+                            setHighlightMode(true);
+                            if (activeTextSelection) {
+                              handleSelectionChangeColor(sw.id);
+                            }
+                            setShowHighlightColorPopover(false);
+                          }}
+                          aria-label={`Select ${sw.label} highlight color`}
+                          aria-pressed={active}
+                          className={`flex flex-col items-center gap-1.5 rounded-2xl p-2 transition-colors ${
+                            active
+                              ? 'bg-[var(--m3-secondary-container)] text-[var(--m3-on-secondary-container)]'
+                              : 'hover:bg-[var(--m3-surface-high)] text-[var(--m3-on-surface-variant)]'
+                          }`}
+                        >
+                          <span
+                            style={{ backgroundColor: sw.dotColor }}
+                            className={`h-7 w-7 rounded-full border-2 shadow-xs ${
+                              active
+                                ? 'border-[var(--m3-on-surface)] scale-105'
+                                : 'border-black/10 dark:border-white/20'
+                            }`}
+                            aria-hidden="true"
+                          />
+                          <span className="text-[11px] font-medium">{sw.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <p className="text-[11px] leading-snug text-[var(--m3-on-surface-variant)]">
+                    Pick a color, then long-press any word to highlight and drag the handles.
+                  </p>
+                </div>
+              )}
+            </div>
 
             <button
               type="button"
@@ -2021,10 +2579,11 @@ export function BookReaderView({
                 setShowNotesDrawer((v) => !v);
                 setShowBrightnessPopover(false);
                 setShowZoomPopover(false);
+                setShowHighlightColorPopover(false);
               }}
               aria-expanded={showNotesDrawer}
               aria-label={notes.length > 0 ? `Notes (${notes.length})` : 'Notes'}
-              className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 sm:gap-2 rounded-full px-3 sm:px-4 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap ${
+              className={`inline-flex h-[40px] sm:h-auto sm:min-h-[44px] min-w-[40px] sm:min-w-[44px] items-center justify-center gap-1 sm:gap-2 rounded-full px-2.5 sm:px-4 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap ${
                 showNotesDrawer
                   ? 'bg-[var(--m3-primary)] text-[var(--m3-on-primary)] font-semibold'
                   : 'bg-[var(--m3-surface-container)] text-[var(--m3-on-surface)] hover:bg-[var(--m3-surface-high)]'
@@ -2046,11 +2605,12 @@ export function BookReaderView({
                 type="button"
                 onClick={() => {
                   setShowZoomPopover(false);
+                  setShowHighlightColorPopover(false);
                   setShowBrightnessPopover((v) => !v);
                 }}
                 aria-expanded={showBrightnessPopover}
                 aria-label="Adjust reading brightness"
-                className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 sm:gap-2 rounded-full px-3 sm:px-4 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap ${
+                className={`inline-flex h-[40px] w-[40px] sm:h-auto sm:w-auto sm:min-h-[44px] items-center justify-center gap-1.5 sm:gap-2 rounded-full sm:px-4 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap ${
                   showBrightnessPopover
                     ? 'bg-[var(--m3-secondary-container)] text-[var(--m3-on-secondary-container)] font-semibold'
                     : 'bg-[var(--m3-surface-container)] text-[var(--m3-on-surface)] hover:bg-[var(--m3-surface-high)]'
@@ -2102,11 +2662,12 @@ export function BookReaderView({
                 type="button"
                 onClick={() => {
                   setShowBrightnessPopover(false);
+                  setShowHighlightColorPopover(false);
                   setShowZoomPopover((v) => !v);
                 }}
                 aria-expanded={showZoomPopover}
                 aria-label={`Adjust page zoom (${zoomPercent}%)`}
-                className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 sm:gap-2 rounded-full px-3 sm:px-4 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap ${
+                className={`inline-flex h-[40px] sm:h-auto sm:min-h-[44px] items-center justify-center gap-1 sm:gap-2 rounded-full px-2.5 sm:px-4 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap ${
                   showZoomPopover || Math.abs(zoomFactor - 1) > 0.01
                     ? 'bg-[var(--m3-secondary-container)] text-[var(--m3-on-secondary-container)] font-semibold'
                     : 'bg-[var(--m3-surface-container)] text-[var(--m3-on-surface)] hover:bg-[var(--m3-surface-high)]'
@@ -2263,7 +2824,7 @@ export function BookReaderView({
               aria-disabled={!canGoPrev}
               aria-label="Previous page (long press for search and page slider)"
               title="Previous page · Long-press for search & page slider"
-              className={`flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-full bg-[var(--m3-surface-container)] text-[var(--m3-on-surface)] transition-colors hover:bg-[var(--m3-surface-high)] ${
+              className={`flex h-[40px] w-[40px] sm:h-[44px] sm:w-[44px] select-none items-center justify-center rounded-full bg-[var(--m3-surface-container)] text-[var(--m3-on-surface)] transition-colors hover:bg-[var(--m3-surface-high)] ${
                 !canGoPrev ? 'opacity-40' : ''
               }`}
             >
@@ -2281,7 +2842,7 @@ export function BookReaderView({
               aria-disabled={!canGoNext}
               aria-label="Next page (long press for search and page slider)"
               title="Next page · Long-press for search & page slider"
-              className={`flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-full bg-[var(--m3-primary)] text-[var(--m3-on-primary)] transition-opacity hover:opacity-95 ${
+              className={`flex h-[40px] w-[40px] sm:h-[44px] sm:w-[44px] select-none items-center justify-center rounded-full bg-[var(--m3-primary)] text-[var(--m3-on-primary)] transition-opacity hover:opacity-95 ${
                 !canGoNext ? 'opacity-40' : ''
               }`}
             >
@@ -2534,6 +3095,24 @@ export function BookReaderView({
             </div>
           </aside>
         </div>
+      )}
+
+      {/* Text Selection Handles + Floating Action Menu (Cancel / Remove highlight / Add a note) */}
+      {activeTextSelection && activeTextSelection.handlesVisible && selectionGeometry && (
+        <HighlightSelectionOverlay
+          geometry={selectionGeometry}
+          activeColor={activeTextSelection.color}
+          swatches={HIGHLIGHT_SWATCHES}
+          menuRef={selectionMenuRef}
+          onDragHandleStart={handleSelectionHandleDragStart}
+          onDragHandleMove={handleSelectionHandleDragMove}
+          onDragHandleEnd={handleSelectionHandleDragEnd}
+          onChangeColor={handleSelectionChangeColor}
+          onConfirm={() => setActiveTextSelection(null)}
+          onCancel={handleSelectionCancel}
+          onRemoveHighlight={handleSelectionRemove}
+          onAddNote={handleSelectionAddNote}
+        />
       )}
     </div>
   );
