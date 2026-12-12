@@ -339,10 +339,10 @@ QColor ThemeManager::systemSeedColor() const {
 }
 
 QColor ThemeManager::mixColor(const QColor &base, const QColor &tint, qreal ratio) {
-    const qreal t = std::clamp(ratio, 0.0, 1.0);
-    const int r = qRound(base.red() * (1.0 - t) + tint.red() * t);
-    const int g = qRound(base.green() * (1.0 - t) + tint.green() * t);
-    const int b = qRound(base.blue() * (1.0 - t) + tint.blue() * t);
+    const qreal t = std::clamp<qreal>(ratio, qreal(0.0), qreal(1.0));
+    const int r = qRound(base.red() * (qreal(1.0) - t) + tint.red() * t);
+    const int g = qRound(base.green() * (qreal(1.0) - t) + tint.green() * t);
+    const int b = qRound(base.blue() * (qreal(1.0) - t) + tint.blue() * t);
     return QColor(std::clamp(r, 0, 255), std::clamp(g, 0, 255), std::clamp(b, 0, 255));
 }
 
@@ -350,9 +350,9 @@ double ThemeManager::relativeLuminance(const QColor &color) {
     auto linearize = [](double channel) {
         return channel <= 0.04045 ? (channel / 12.92) : std::pow((channel + 0.055) / 1.055, 2.4);
     };
-    return 0.2126 * linearize(color.redF())
-         + 0.7152 * linearize(color.greenF())
-         + 0.0722 * linearize(color.blueF());
+    return 0.2126 * linearize(static_cast<double>(color.redF()))
+         + 0.7152 * linearize(static_cast<double>(color.greenF()))
+         + 0.0722 * linearize(static_cast<double>(color.blueF()));
 }
 
 double ThemeManager::contrastRatio(const QColor &a, const QColor &b) {
@@ -505,26 +505,27 @@ bool ThemeManager::deriveAccentRamp(const QColor &seed, bool dark, AccentRamp &o
         return false;
     }
 
-    const qreal hueF = std::max<qreal>(0.0, seed.hslHueF());
-    const qreal satF = std::clamp(seed.hslSaturationF(), 0.0, 1.0);
-    qreal lightPct = seed.lightnessF() * 100.0;
-    const qreal step = dark ? 2.0 : -2.0;
+    const float hueF = std::max(0.0f, seed.hslHueF());
+    const float satF = std::clamp(seed.hslSaturationF(), 0.0f, 1.0f);
+    double lightPct = static_cast<double>(seed.lightnessF()) * 100.0;
+    const double step = dark ? 2.0 : -2.0;
 
     const QColor cBase = canvasBase(dark);
     const QColor sBase = surfaceBase(dark);
     const QColor subBase = surfaceSubtleBase(dark);
-    const qreal cRatio = dark ? 0.04 : 0.035;
-    const qreal sRatio = dark ? 0.05 : 0.045;
-    const qreal subRatio = dark ? 0.065 : 0.06;
+    const qreal cRatio = dark ? qreal(0.04) : qreal(0.035);
+    const qreal sRatio = dark ? qreal(0.05) : qreal(0.045);
+    const qreal subRatio = dark ? qreal(0.065) : qreal(0.06);
 
     QColor passed;
     for (int i = 0; i <= 45; ++i) {
         if (lightPct < 10.0 || lightPct > 90.0) {
             break;
         }
+        const float candLightF = std::clamp(static_cast<float>(lightPct / 100.0), 0.0f, 1.0f);
         const QColor candidate = (i == 0)
             ? seed
-            : QColor::fromHslF(hueF, satF, std::clamp(lightPct / 100.0, 0.0, 1.0));
+            : QColor::fromHslF(hueF, satF, candLightF);
         const QColor tintedCanvas = mixColor(cBase, candidate, cRatio);
         const QColor tintedSurface = mixColor(sBase, candidate, sRatio);
         const QColor tintedSubtle = mixColor(subBase, candidate, subRatio);
@@ -556,28 +557,28 @@ bool ThemeManager::deriveAccentRamp(const QColor &seed, bool dark, AccentRamp &o
 
         outRamp = {
             passed,
-            mixColor(passed, QColor(255, 255, 255), 0.20),
+            mixColor(passed, QColor(255, 255, 255), qreal(0.20)),
             tonal,
             border,
             onAccent,
-            mixColor(QColor(16, 20, 24), passed, 0.30),
-            QColor::fromHslF(hueF, std::clamp(std::max<qreal>(satF, 0.36), 0.0, 0.82), 0.90),
-            mixColor(QColor(24, 29, 34), passed, 0.18),
-            mixColor(QColor(230, 234, 232), passed, 0.15)
+            mixColor(QColor(16, 20, 24), passed, qreal(0.30)),
+            QColor::fromHslF(hueF, std::clamp(std::max(satF, 0.36f), 0.0f, 0.82f), 0.90f),
+            mixColor(QColor(24, 29, 34), passed, qreal(0.18)),
+            mixColor(QColor(230, 234, 232), passed, qreal(0.15))
         };
         return true;
     }
 
     outRamp = {
         passed,
-        mixColor(passed, QColor(0, 0, 0), 0.15),
-        mixColor(QColor(255, 255, 255), passed, 0.07),
-        mixColor(QColor(255, 255, 255), passed, 0.25),
+        mixColor(passed, QColor(0, 0, 0), qreal(0.15)),
+        mixColor(QColor(255, 255, 255), passed, qreal(0.07)),
+        mixColor(QColor(255, 255, 255), passed, qreal(0.25)),
         onAccent,
-        mixColor(QColor(255, 255, 255), passed, 0.20),
-        QColor::fromHslF(hueF, std::clamp(std::max<qreal>(satF, 0.32), 0.0, 0.80), 0.16),
-        mixColor(QColor(240, 242, 241), passed, 0.14),
-        QColor::fromHslF(hueF, std::clamp(satF * 0.65, 0.0, 0.55), 0.18)
+        mixColor(QColor(255, 255, 255), passed, qreal(0.20)),
+        QColor::fromHslF(hueF, std::clamp(std::max(satF, 0.32f), 0.0f, 0.80f), 0.16f),
+        mixColor(QColor(240, 242, 241), passed, qreal(0.14)),
+        QColor::fromHslF(hueF, std::clamp(satF * 0.65f, 0.0f, 0.55f), 0.18f)
     };
     return true;
 }
