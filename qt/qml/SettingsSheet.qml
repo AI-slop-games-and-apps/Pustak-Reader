@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import PustakReader
 
 Popup {
     id: settingsSheet
@@ -202,123 +203,173 @@ Popup {
                     Layout.fillWidth: true
                     spacing: 18
 
-                    // Toggle group card
-                    Rectangle {
+                    // Theme Mode (Three-way: System / Light / Dark)
+                    ColumnLayout {
                         Layout.fillWidth: true
-                        implicitHeight: appSwitchCol.implicitHeight + 8
-                        radius: 20
-                        color: settingsSheet.theme.surfaceLow
+                        spacing: 10
 
                         ColumnLayout {
-                            id: appSwitchCol
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            anchors.top: parent.top
-                            anchors.leftMargin: 16
-                            anchors.rightMargin: 16
-                            anchors.topMargin: 4
-                            spacing: 0
+                            Layout.fillWidth: true
+                            spacing: 2
 
-                            M3SwitchRow {
-                                theme: settingsSheet.theme
-                                label: qsTr("Dark mode for night reading")
-                                description: qsTr("Switches the entire Material 3 interface and reading canvas to low-glare dark surfaces.")
-                                checked: settingsSheet.settings.darkMode
-                                onToggled: function(nextDark) {
-                                    settingsSheet.settings.darkMode = nextDark
-                                    if (nextDark) {
-                                        if (settingsSheet.settings.paperTheme !== "oled-black") {
-                                            settingsSheet.settings.paperTheme = "night-slate"
+                            Text {
+                                text: qsTr("Theme Mode")
+                                color: settingsSheet.theme.onSurface
+                                font.pixelSize: 14
+                                font.weight: Font.DemiBold
+                            }
+
+                            Text {
+                                text: qsTr("Controls light and dark surfaces across the entire app without changing your accent color.")
+                                color: settingsSheet.theme.onSurfaceVariant
+                                font.pixelSize: 12
+                                wrapMode: Text.WordWrap
+                                Layout.fillWidth: true
+                            }
+                        }
+
+                        Rectangle {
+                            Layout.fillWidth: true
+                            implicitHeight: 46
+                            radius: 23
+                            color: settingsSheet.theme.surfaceLow
+                            border.width: 1
+                            border.color: settingsSheet.theme.outlineVariant
+
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.margins: 4
+                                spacing: 2
+
+                                Repeater {
+                                    model: [
+                                        { id: "system", label: qsTr("System") },
+                                        { id: "light", label: qsTr("Light") },
+                                        { id: "dark", label: qsTr("Dark") }
+                                    ]
+
+                                    delegate: Rectangle {
+                                        required property var modelData
+                                        readonly property bool active: ThemeManager.themeMode === modelData.id
+                                        Layout.fillWidth: true
+                                        Layout.fillHeight: true
+                                        radius: 19
+                                        color: active ? settingsSheet.theme.primary : "transparent"
+
+                                        Behavior on color { ColorAnimation { duration: 140 } }
+
+                                        Text {
+                                            anchors.centerIn: parent
+                                            text: modelData.label
+                                            color: active ? settingsSheet.theme.onPrimary : settingsSheet.theme.onSurfaceVariant
+                                            font.pixelSize: 13
+                                            font.weight: active ? Font.DemiBold : Font.Medium
                                         }
-                                    } else {
-                                        if (settingsSheet.settings.paperTheme === "night-slate" || settingsSheet.settings.paperTheme === "oled-black") {
-                                            settingsSheet.settings.paperTheme = "alabaster"
+
+                                        MouseArea {
+                                            anchors.fill: parent
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: ThemeManager.themeMode = modelData.id
                                         }
                                     }
-                                }
-                            }
-
-                            M3SwitchRow {
-                                theme: settingsSheet.theme
-                                label: qsTr("Follow system color palette")
-                                description: qsTr("Uses your Android Material You or Linux desktop accent color to subtly theme toggles, tabs, and controls when available.")
-                                checked: settingsSheet.settings.followSystemPalette
-                                onToggled: function(nextVal) {
-                                    settingsSheet.settings.followSystemPalette = nextVal
-                                }
-                            }
-
-                            M3SwitchRow {
-                                theme: settingsSheet.theme
-                                label: qsTr("Warm amber night filter")
-                                description: qsTr("Applies a gentle warm tint over book pages to ease eye strain in dark rooms.")
-                                checked: settingsSheet.settings.warmNightFilter
-                                showDivider: false
-                                onToggled: function(nextVal) {
-                                    settingsSheet.settings.warmNightFilter = nextVal
                                 }
                             }
                         }
                     }
 
-                    // Material You Accent Palette
+                    // Accent Color (System + Pustak Reader's 4 Preserved Built-In Palettes)
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 10
 
-                        RowLayout {
+                        ColumnLayout {
                             Layout.fillWidth: true
+                            spacing: 2
 
                             Text {
-                                text: qsTr("Material You Accent Palette")
+                                text: qsTr("Accent Color")
                                 color: settingsSheet.theme.onSurface
                                 font.pixelSize: 14
                                 font.weight: Font.DemiBold
-                                Layout.fillWidth: true
                             }
 
-                            Row {
-                                visible: settingsSheet.settings.followSystemPalette
-                                spacing: 6
-
-                                Rectangle {
-                                    visible: settingsSheet.theme.hasSystemAccent
-                                    width: 12
-                                    height: 12
-                                    radius: 6
-                                    color: settingsSheet.theme.systemSeedColor
-                                    border.width: 1
-                                    border.color: "#33000000"
-                                    anchors.verticalCenter: parent.verticalCenter
-                                }
-
-                                Text {
-                                    text: settingsSheet.theme.hasSystemAccent ? qsTr("Using system accent") : qsTr("System unavailable")
-                                    color: settingsSheet.theme.onSurfaceVariant
-                                    font.pixelSize: 11
-                                    anchors.verticalCenter: parent.verticalCenter
-                                }
+                            Text {
+                                text: qsTr("Subtly tints surfaces, borders, and controls across every view.")
+                                color: settingsSheet.theme.onSurfaceVariant
+                                font.pixelSize: 12
+                                wrapMode: Text.WordWrap
+                                Layout.fillWidth: true
                             }
                         }
 
+                        // System Accent Option
+                        Rectangle {
+                            readonly property bool active: ThemeManager.accentId === "system"
+                            Layout.fillWidth: true
+                            implicitHeight: 50
+                            radius: 16
+                            color: active ? settingsSheet.theme.primaryContainer : settingsSheet.theme.surfaceLow
+                            border.width: active ? 1.5 : 1
+                            border.color: active ? settingsSheet.theme.primary : settingsSheet.theme.outlineVariant
+
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: 14
+                                anchors.rightMargin: 14
+                                spacing: 10
+
+                                Rectangle {
+                                    width: 16
+                                    height: 16
+                                    radius: 8
+                                    color: ThemeManager.hasSystemAccent
+                                        ? ThemeManager.systemSeedColor
+                                        : (ThemeManager.effectiveDarkMode ? "#93d5b2" : "#2f5d46")
+                                    border.width: 1
+                                    border.color: "#28000000"
+                                }
+
+                                Text {
+                                    text: qsTr("System accent")
+                                    color: active ? settingsSheet.theme.onPrimaryContainer : settingsSheet.theme.onSurface
+                                    font.pixelSize: 13
+                                    font.weight: active ? Font.DemiBold : Font.Medium
+                                    Layout.fillWidth: true
+                                }
+
+                                Text {
+                                    text: ThemeManager.hasSystemAccent ? qsTr("Following OS") : qsTr("Forest Sage fallback")
+                                    color: active ? settingsSheet.theme.onPrimaryContainer : settingsSheet.theme.onSurfaceVariant
+                                    opacity: 0.85
+                                    font.pixelSize: 11
+                                }
+                            }
+
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: ThemeManager.accentId = "system"
+                            }
+                        }
+
+                        // 2x2 Preserved Built-In Palette Grid
                         GridLayout {
                             Layout.fillWidth: true
-                            columns: settingsSheet.isMobile ? 2 : 4
+                            columns: 2
                             columnSpacing: 10
                             rowSpacing: 10
 
                             Repeater {
                                 model: [
-                                    { id: "sage", label: qsTr("Forest Sage"), swatch: "#2f5d46" },
-                                    { id: "indigo", label: qsTr("Deep Indigo"), swatch: "#3b4f92" },
-                                    { id: "clay", label: qsTr("Terracotta"), swatch: "#8a432b" },
-                                    { id: "teal", label: qsTr("Ocean Teal"), swatch: "#1a626a" }
+                                    { id: "sage", label: qsTr("Forest Sage"), lightSwatch: "#2f5d46", darkSwatch: "#93d5b2" },
+                                    { id: "indigo", label: qsTr("Deep Indigo"), lightSwatch: "#3b4f92", darkSwatch: "#b2c5ff" },
+                                    { id: "clay", label: qsTr("Terracotta"), lightSwatch: "#8a432b", darkSwatch: "#ffb59c" },
+                                    { id: "teal", label: qsTr("Ocean Teal"), lightSwatch: "#1a626a", darkSwatch: "#8bd3dc" }
                                 ]
 
                                 delegate: Rectangle {
                                     required property var modelData
-                                    readonly property bool active: !settingsSheet.settings.followSystemPalette
-                                        && settingsSheet.settings.accentTheme === modelData.id
+                                    readonly property bool active: ThemeManager.accentId === modelData.id
                                     Layout.fillWidth: true
                                     implicitHeight: 48
                                     radius: 16
@@ -336,7 +387,7 @@ Popup {
                                             width: 16
                                             height: 16
                                             radius: 8
-                                            color: modelData.swatch
+                                            color: ThemeManager.effectiveDarkMode ? modelData.darkSwatch : modelData.lightSwatch
                                             border.width: 1
                                             border.color: "#28000000"
                                         }
@@ -354,17 +405,46 @@ Popup {
                                     MouseArea {
                                         anchors.fill: parent
                                         cursorShape: Qt.PointingHandCursor
-                                        onClicked: {
-                                            settingsSheet.settings.accentTheme = modelData.id
-                                            settingsSheet.settings.followSystemPalette = false
-                                        }
+                                        onClicked: ThemeManager.accentId = modelData.id
                                     }
                                 }
                             }
                         }
                     }
 
-                    // Reading Paper Surface
+                    // Warm amber night filter card
+                    Rectangle {
+                        Layout.fillWidth: true
+                        implicitHeight: appSwitchCol.implicitHeight + 8
+                        radius: 20
+                        color: settingsSheet.theme.surfaceLow
+                        border.width: 1
+                        border.color: settingsSheet.theme.outlineVariant
+
+                        ColumnLayout {
+                            id: appSwitchCol
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            anchors.leftMargin: 16
+                            anchors.rightMargin: 16
+                            anchors.topMargin: 4
+                            spacing: 0
+
+                            M3SwitchRow {
+                                theme: settingsSheet.theme
+                                label: qsTr("Warm amber night filter")
+                                description: qsTr("Applies a gentle warm tint over book pages to ease eye strain in dark rooms.")
+                                checked: settingsSheet.settings.warmNightFilter
+                                showDivider: false
+                                onToggled: function(nextVal) {
+                                    settingsSheet.settings.warmNightFilter = nextVal
+                                }
+                            }
+                        }
+                    }
+
+                    // Reading Paper Surface (linked with app light/dark theme mode, preserves accent)
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 10
@@ -430,10 +510,128 @@ Popup {
                                         cursorShape: Qt.PointingHandCursor
                                         onClicked: {
                                             settingsSheet.settings.paperTheme = modelData.id
-                                            settingsSheet.settings.darkMode = modelData.dark
+                                            ThemeManager.themeMode = modelData.dark ? "dark" : "light"
                                         }
                                     }
                                 }
+                            }
+                        }
+                    }
+
+                    // Qt 6 Desktop / Linux Interface Style Controls (hidden on Android)
+                    ColumnLayout {
+                        visible: ThemeManager.desktopEnvironment !== "android"
+                        Layout.fillWidth: true
+                        spacing: 10
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 2
+
+                            Text {
+                                text: qsTr("Interface Style")
+                                color: settingsSheet.theme.onSurface
+                                font.pixelSize: 14
+                                font.weight: Font.DemiBold
+                            }
+
+                            Text {
+                                text: qsTr("Desktop: %1 · Active style: %2")
+                                    .arg(ThemeManager.desktopEnvironment)
+                                    .arg(ThemeManager.activeStyle)
+                                color: settingsSheet.theme.onSurfaceVariant
+                                font.pixelSize: 12
+                            }
+                        }
+
+                        // Style Override Selector
+                        Flow {
+                            Layout.fillWidth: true
+                            spacing: 8
+                            enabled: !ThemeManager.forceMaterial
+                            opacity: ThemeManager.forceMaterial ? 0.5 : 1.0
+
+                            Repeater {
+                                model: ["auto"].concat(ThemeManager.availableStyles)
+
+                                delegate: Rectangle {
+                                    required property string modelData
+                                    readonly property bool selected: ThemeManager.styleOverride === modelData
+                                    implicitWidth: styleChipLbl.implicitWidth + 24
+                                    implicitHeight: 38
+                                    radius: 19
+                                    color: selected ? settingsSheet.theme.primaryContainer : settingsSheet.theme.surfaceLow
+                                    border.width: selected ? 1.5 : 1
+                                    border.color: selected ? settingsSheet.theme.primary : settingsSheet.theme.outlineVariant
+
+                                    Text {
+                                        id: styleChipLbl
+                                        anchors.centerIn: parent
+                                        text: modelData === "auto" ? qsTr("Auto") : modelData
+                                        color: selected ? settingsSheet.theme.onPrimaryContainer : settingsSheet.theme.onSurface
+                                        font.pixelSize: 12
+                                        font.weight: selected ? Font.DemiBold : Font.Medium
+                                    }
+
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: ThemeManager.styleOverride = modelData
+                                    }
+                                }
+                            }
+                        }
+
+                        // Force Material Theme Toggle
+                        Rectangle {
+                            Layout.fillWidth: true
+                            implicitHeight: forceMatRow.implicitHeight + 8
+                            radius: 20
+                            color: settingsSheet.theme.surfaceLow
+                            border.width: 1
+                            border.color: settingsSheet.theme.outlineVariant
+
+                            ColumnLayout {
+                                id: forceMatRow
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.top: parent.top
+                                anchors.leftMargin: 16
+                                anchors.rightMargin: 16
+                                anchors.topMargin: 4
+
+                                M3SwitchRow {
+                                    theme: settingsSheet.theme
+                                    label: qsTr("Force Material Theme")
+                                    description: qsTr("Always use the Material Qt Quick Controls style regardless of desktop environment.")
+                                    checked: ThemeManager.forceMaterial
+                                    showDivider: false
+                                    onToggled: function(nextVal) {
+                                        ThemeManager.forceMaterial = nextVal
+                                    }
+                                }
+                            }
+                        }
+
+                        // Restart Notice Banner
+                        Rectangle {
+                            visible: ThemeManager.restartRequired
+                            Layout.fillWidth: true
+                            implicitHeight: restartLbl.implicitHeight + 20
+                            radius: 14
+                            color: settingsSheet.theme.primaryContainer
+                            border.width: 1
+                            border.color: settingsSheet.theme.primary
+
+                            Text {
+                                id: restartLbl
+                                anchors.fill: parent
+                                anchors.margins: 10
+                                text: qsTr("Restart Pustak Reader to apply the new interface style.")
+                                color: settingsSheet.theme.onPrimaryContainer
+                                font.pixelSize: 12
+                                font.weight: Font.Medium
+                                wrapMode: Text.WordWrap
                             }
                         }
                     }

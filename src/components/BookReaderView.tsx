@@ -82,12 +82,14 @@ interface BookReaderViewProps {
   pages: BookPage[];
   allBooks: BookRecord[];
   settings: ReaderSettings;
+  effectiveDarkMode: boolean;
   highlights: Highlight[];
   bookmarks: Bookmark[];
   notes: NoteFile[];
   onBackToLibrary: () => void;
   onPageChange: (nextPage: number) => void;
   onUpdateSettings: (patch: Partial<ReaderSettings>) => void;
+  onToggleDarkMode: () => void;
   onOpenSettings: () => void;
   onAddHighlight: (
     pageNumber: number,
@@ -195,12 +197,14 @@ export function BookReaderView({
   pages,
   allBooks,
   settings,
+  effectiveDarkMode,
   highlights,
   bookmarks,
   notes,
   onBackToLibrary,
   onPageChange,
   onUpdateSettings,
+  onToggleDarkMode,
   onAddHighlight,
   onUpdateHighlight,
   onRemoveHighlight,
@@ -1740,17 +1744,12 @@ export function BookReaderView({
 
             <button
               type="button"
-              onClick={() =>
-                onUpdateSettings({
-                  darkMode: !settings.darkMode,
-                  paperTheme: !settings.darkMode ? 'night-slate' : 'alabaster',
-                })
-              }
-              aria-label={settings.darkMode ? 'Switch to light mode' : 'Switch to dark night mode'}
+              onClick={onToggleDarkMode}
+              aria-label={effectiveDarkMode ? 'Switch to light mode' : 'Switch to dark night mode'}
               title="Toggle night reading mode"
               className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-[var(--m3-on-surface-variant)] hover:bg-[var(--m3-surface-high)]"
             >
-              {settings.darkMode ? (
+              {effectiveDarkMode ? (
                 <Sun className="h-5 w-5" aria-hidden="true" />
               ) : (
                 <Moon className="h-5 w-5" aria-hidden="true" />

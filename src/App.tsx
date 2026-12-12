@@ -18,7 +18,13 @@ import {
   normalizeMobileBooksPerRow,
   resolveResumePageIndex,
 } from './lib/readerRules';
-import { syncSystemPaletteOnRoot } from './lib/systemPalette';
+import {
+  alignPaperToDarkMode,
+  applyThemeToRoot,
+  migrateLegacyAppearanceSettings,
+  resolveEffectiveDarkMode,
+  resolveToggleDarkMode,
+} from './lib/systemPalette';
 import type {
   AppSection,
   Bookmark,
@@ -48,6 +54,13 @@ function readStorage<T>(key: string, fallback: T): T {
   }
 }
 
+function getSystemPrefersDark(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return false;
+  }
+  return window.matchMedia('(prefers-color-scheme: dark)').matches;
+}
+
 export default function App() {
   const samplePagesMap = useMemo(() => {
     const map: Record<string, BookPage[]> = {};
@@ -57,12 +70,32 @@ export default function App() {
     return map;
   }, []);
 
+  const [systemPrefersDark, setSystemPrefersDark] = useState<boolean>(getSystemPrefersDark);
+
   const [settings, setSettings] = useState<ReaderSettings>(() => {
-    const saved = readStorage<Partial<ReaderSettings>>(STORAGE_KEYS.settings, {});
+    const savedRaw = readStorage<Record<string, unknown>>(STORAGE_KEYS.settings, {});
+    const { themeMode, accentId } = migrateLegacyAppearanceSettings(savedRaw, 'system');
+    const savedClean: Partial<ReaderSettings> = {
+      ...(savedRaw as Partial<ReaderSettings>),
+    };
+    // Strip any migrated legacy keys so they are not re-saved
+    delete (savedClean as Record<string, unknown>).darkMode;
+    delete (savedClean as Record<string, unknown>).followSystemColorPalette;
+    delete (savedClean as Record<string, unknown>).accentTheme;
+
+    const initialEffectiveDark = resolveEffectiveDarkMode(themeMode, getSystemPrefersDark());
+    const initialPaper =
+      typeof savedRaw.paperTheme === 'string'
+        ? (savedRaw.paperTheme as ReaderSettings['paperTheme'])
+        : alignPaperToDarkMode(DEFAULT_READER_SETTINGS.paperTheme, initialEffectiveDark);
+
     return {
       ...DEFAULT_READER_SETTINGS,
-      ...saved,
-      mobileBooksPerRow: normalizeMobileBooksPerRow(saved.mobileBooksPerRow),
+      ...savedClean,
+      themeMode,
+      accentId,
+      paperTheme: initialPaper,
+      mobileBooksPerRow: normalizeMobileBooksPerRow(savedClean.mobileBooksPerRow),
     };
   });
 
@@ -122,24 +155,41 @@ export default function App() {
   } | null>(null);
 
   const [systemAccentHex, setSystemAccentHex] = useState<string | null>(null);
+  const [usedSystemAccent, setUsedSystemAccent] = useState(false);
 
-  // Sync dark mode class, Material 3 accent seed, and optional OS system color palette on <html>
+  // Track live OS light/dark color-scheme changes
   useEffect(() => {
-    const root = document.documentElement;
-    root.classList.toggle('dark', settings.darkMode);
-    root.setAttribute('data-accent', settings.accentTheme);
-    const detectedHex = syncSystemPaletteOnRoot(
-      root,
-      settings.followSystemColorPalette,
-      settings.darkMode
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = (event: MediaQueryListEvent) => {
+      setSystemPrefersDark(event.matches);
+      setSettings((prev) =>
+        prev.themeMode === 'system'
+          ? { ...prev, paperTheme: alignPaperToDarkMode(prev.paperTheme, event.matches) }
+          : prev
+      );
+    };
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  const effectiveDarkMode = resolveEffectiveDarkMode(settings.themeMode, systemPrefersDark);
+
+  // Sync unified data-theme, .dark class, and accent-tinted CSS tokens on <html>
+  useEffect(() => {
+    const resolved = applyThemeToRoot(
+      document.documentElement,
+      settings.accentId,
+      effectiveDarkMode
     );
-    setSystemAccentHex(detectedHex);
+    setSystemAccentHex(resolved.systemAccentHex);
+    setUsedSystemAccent(resolved.usedSystemAccent);
     try {
       localStorage.setItem(STORAGE_KEYS.settings, JSON.stringify(settings));
     } catch {
       // Ignore quota errors
     }
-  }, [settings]);
+  }, [settings, effectiveDarkMode]);
 
   // Persist lightweight book metadata & path references (keep compact PDF page-1 preview thumbnails; never store full book binaries)
   useEffect(() => {
@@ -358,6 +408,13 @@ export default function App() {
     setNotes((prev) => prev.filter((n) => n.id !== noteId));
   };
 
+  const handleToggleDarkMode = () => {
+    setSettings((prev) => ({
+      ...prev,
+      ...resolveToggleDarkMode(effectiveDarkMode, prev.paperTheme),
+    }));
+  };
+
   const activeBook = activeBookId
     ? books.find((b) => b.id === activeBookId) ?? null
     : null;
@@ -371,12 +428,14 @@ export default function App() {
           pages={activeBookPages}
           allBooks={books}
           settings={settings}
+          effectiveDarkMode={effectiveDarkMode}
           highlights={highlights.filter((h) => h.bookId === activeBook.id)}
           bookmarks={getBookmarksForBook(bookmarks, activeBook.id)}
           notes={notes.filter((n) => n.bookId === activeBook.id)}
           onBackToLibrary={() => setActiveBookId(null)}
           onPageChange={(page) => handlePageChange(activeBook.id, page)}
           onUpdateSettings={handleUpdateSettings}
+          onToggleDarkMode={handleToggleDarkMode}
           onOpenSettings={() => setIsSettingsOpen(true)}
           onAddHighlight={(
             pageNumber,
@@ -413,6 +472,8 @@ export default function App() {
           <TopAppBar
             activeSection={activeSection}
             onSelectSection={setActiveSection}
+            effectiveDarkMode={effectiveDarkMode}
+            onToggleDarkMode={handleToggleDarkMode}
             onOpenSettings={() => setIsSettingsOpen(true)}
             noteCount={notes.length}
           />
@@ -455,6 +516,9 @@ export default function App() {
         isOpen={isSettingsOpen}
         onClose={() => setIsSettingsOpen(false)}
         settings={settings}
+        effectiveDarkMode={effectiveDarkMode}
+        systemPrefersDark={systemPrefersDark}
+        usedSystemAccent={usedSystemAccent}
         systemAccentHex={systemAccentHex}
         onUpdateSettings={handleUpdateSettings}
       />

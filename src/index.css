@@ -1,134 +1,69 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* Material Design 3 Tonal Color Tokens (Light Mode Defaults - Sage Seed) */
+/* Unified Semantic Material Design 3 Tokens — Subtle Accent-Tinted Surfaces & Borders */
 :root {
-  --m3-surface: #f7f8f5;
-  --m3-surface-low: #f1f3ee;
-  --m3-surface-container: #ebeee7;
-  --m3-surface-high: #e3e7de;
-  --m3-surface-highest: #dce1d6;
-  --m3-on-surface: #191d18;
-  --m3-on-surface-variant: #444940;
-  --m3-outline: #747a70;
-  --m3-outline-variant: #c4c9be;
+  color-scheme: light;
 
+  /* Default Accent Seed (Forest Sage — dynamically updated on :root by systemPalette.ts) */
   --m3-primary: #2f5d46;
+  --m3-primary-hover: #264d39;
+  --m3-primary-tonal: #eff5f1;
+  --m3-primary-border: #a8cbb8;
   --m3-on-primary: #ffffff;
   --m3-primary-container: #c8ebd4;
   --m3-on-primary-container: #0c3523;
   --m3-secondary-container: #d8e5db;
   --m3-on-secondary-container: #1b2d22;
+
+  /* Accent-Tinted Neutral Surface & Border Ramp (Light) */
+  --m3-surface: color-mix(in srgb, #f9f9f9, var(--m3-primary) 3.5%);
+  --m3-surface-low: color-mix(in srgb, #f3f4f3, var(--m3-primary) 4.5%);
+  --m3-surface-container: color-mix(in srgb, #eceeed, var(--m3-primary) 6%);
+  --m3-surface-high: color-mix(in srgb, #e3e5e5, var(--m3-primary) 7.5%);
+  --m3-surface-highest: color-mix(in srgb, #dadbdb, var(--m3-primary) 8.5%);
+  --m3-outline-variant: color-mix(in srgb, #c8cccb, var(--m3-primary) 10%);
+  --m3-outline: color-mix(in srgb, #747877, var(--m3-primary) 10%);
+
+  /* Typography Foreground Tokens (Light) */
+  --m3-on-surface: #181b1a;
+  --m3-on-surface-variant: #444947;
 }
 
-/* Material 3 Accent Seed Overrides (Light) */
-:root[data-accent="indigo"] {
-  --m3-surface: #f7f7fb;
-  --m3-surface-low: #f0f1f8;
-  --m3-surface-container: #e9ebf5;
-  --m3-surface-high: #e1e3f0;
-  --m3-surface-highest: #d8dbe9;
-  --m3-primary: #3b4f92;
-  --m3-on-primary: #ffffff;
-  --m3-primary-container: #dae1ff;
-  --m3-on-primary-container: #13235d;
-  --m3-secondary-container: #dee2f4;
-  --m3-on-secondary-container: #1e2438;
-}
-
-:root[data-accent="clay"] {
-  --m3-surface: #faf7f5;
-  --m3-surface-low: #f4efec;
-  --m3-surface-container: #eee7e3;
-  --m3-surface-high: #e7ded9;
-  --m3-surface-highest: #dfd5cf;
-  --m3-primary: #8a432b;
-  --m3-on-primary: #ffffff;
-  --m3-primary-container: #ffdbcf;
-  --m3-on-primary-container: #381003;
-  --m3-secondary-container: #f0dfd8;
-  --m3-on-secondary-container: #2c1b15;
-}
-
-:root[data-accent="teal"] {
-  --m3-surface: #f5f9f9;
-  --m3-surface-low: #edf4f4;
-  --m3-surface-container: #e6efef;
-  --m3-surface-high: #dde8e8;
-  --m3-surface-highest: #d4e1e1;
-  --m3-primary: #1a626a;
-  --m3-on-primary: #ffffff;
-  --m3-primary-container: #bcecf2;
-  --m3-on-primary-container: #00353b;
-  --m3-secondary-container: #d3e6e8;
-  --m3-on-secondary-container: #132b2e;
-}
-
-/* Material Design 3 Dark Mode Tonal Surfaces (Sage Default) */
+/* Unified Dark Theme — Subtle Accent-Tinted Dark Surfaces & Borders */
+html[data-theme="dark"],
 .dark {
-  --m3-surface: #111512;
-  --m3-surface-low: #181d19;
-  --m3-surface-container: #1d231e;
-  --m3-surface-high: #262d28;
-  --m3-surface-highest: #303832;
-  --m3-on-surface: #e4e8e2;
-  --m3-on-surface-variant: #b8c0b6;
-  --m3-outline: #899187;
-  --m3-outline-variant: #3b423c;
+  color-scheme: dark;
 
   --m3-primary: #93d5b2;
+  --m3-primary-hover: #ade0c5;
+  --m3-primary-tonal: rgba(47, 93, 70, 0.24);
+  --m3-primary-border: rgba(147, 213, 178, 0.45);
   --m3-on-primary: #063823;
   --m3-primary-container: #194f37;
   --m3-on-primary-container: #c8ebd4;
   --m3-secondary-container: #2a3b31;
   --m3-on-secondary-container: #d8e5db;
-}
 
-.dark[data-accent="indigo"] {
-  --m3-surface: #111319;
-  --m3-surface-low: #181a22;
-  --m3-surface-container: #1e212b;
-  --m3-surface-high: #272b38;
-  --m3-surface-highest: #313646;
-  --m3-primary: #b2c5ff;
-  --m3-on-primary: #162964;
-  --m3-primary-container: #2b3e7c;
-  --m3-on-primary-container: #dae1ff;
-  --m3-secondary-container: #2c3144;
-  --m3-on-secondary-container: #dee2f4;
-}
+  /* Accent-Tinted Neutral Surface & Border Ramp (Dark) */
+  --m3-surface: color-mix(in srgb, #0e1012, var(--m3-primary) 4%);
+  --m3-surface-low: color-mix(in srgb, #15181b, var(--m3-primary) 5%);
+  --m3-surface-container: color-mix(in srgb, #1b1f23, var(--m3-primary) 6.5%);
+  --m3-surface-high: color-mix(in srgb, #23282d, var(--m3-primary) 8%);
+  --m3-surface-highest: color-mix(in srgb, #2d3339, var(--m3-primary) 9.5%);
+  --m3-outline-variant: color-mix(in srgb, #363c42, var(--m3-primary) 11%);
+  --m3-outline: color-mix(in srgb, #858d94, var(--m3-primary) 10%);
 
-.dark[data-accent="clay"] {
-  --m3-surface: #171311;
-  --m3-surface-low: #201a17;
-  --m3-surface-container: #26201d;
-  --m3-surface-high: #312925;
-  --m3-surface-highest: #3c332e;
-  --m3-primary: #ffb59c;
-  --m3-on-primary: #521d0b;
-  --m3-primary-container: #6d311c;
-  --m3-on-primary-container: #ffdbcf;
-  --m3-secondary-container: #3f2f29;
-  --m3-on-secondary-container: #f0dfd8;
-}
-
-.dark[data-accent="teal"] {
-  --m3-surface: #101516;
-  --m3-surface-low: #171d1e;
-  --m3-surface-container: #1c2425;
-  --m3-surface-high: #252f31;
-  --m3-surface-highest: #2f3a3c;
-  --m3-primary: #8bd3dc;
-  --m3-on-primary: #00363c;
-  --m3-primary-container: #074e56;
-  --m3-on-primary-container: #bcecf2;
-  --m3-secondary-container: #25393b;
-  --m3-on-secondary-container: #d3e6e8;
+  /* Typography Foreground Tokens (Dark) */
+  --m3-on-surface: #e6eae8;
+  --m3-on-surface-variant: #b7c0bc;
 }
 
 html {
   scrollbar-gutter: stable;
   overflow-x: clip;
+  background-color: var(--m3-surface);
+  color: var(--m3-on-surface);
 }
 
 body {

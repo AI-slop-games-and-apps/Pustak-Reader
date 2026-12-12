@@ -1,12 +1,12 @@
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
-#include <QQuickStyle>
 #include <QUrl>
 
 #include "BookManager.h"
 #include "NotesManager.h"
 #include "PdfRenderProvider.h"
+#include "ThemeManager.h"
 
 int main(int argc, char *argv[]) {
     QGuiApplication app(argc, argv);
@@ -15,7 +15,9 @@ int main(int argc, char *argv[]) {
     app.setApplicationName(QStringLiteral("Pustak Reader"));
     app.setApplicationVersion(QStringLiteral("1.0.0"));
 
-    QQuickStyle::setStyle(QStringLiteral("Material"));
+    ThemeManager themeManager;
+    themeManager.applyStyle();
+    ThemeManager::setInstance(&themeManager);
 
     BookManager bookManager;
     NotesManager notesManager;

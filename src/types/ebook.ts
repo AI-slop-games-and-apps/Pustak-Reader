@@ -2,7 +2,11 @@ export type BookFormat = 'epub' | 'pdf' | 'mobi';
 
 export type PlatformStorageTarget = 'web' | 'android' | 'linux';
 
+export type ThemeMode = 'system' | 'light' | 'dark';
+
 export type AccentTheme = 'sage' | 'indigo' | 'clay' | 'teal';
+
+export type AccentId = 'system' | AccentTheme;
 
 export type PaperTheme = 'alabaster' | 'sepia' | 'sage-paper' | 'night-slate' | 'oled-black';
 
@@ -94,9 +98,8 @@ export interface NoteFile {
 export type MobileBooksPerRow = 1 | 2 | 3 | 4;
 
 export interface ReaderSettings {
-  darkMode: boolean;
-  followSystemColorPalette: boolean;
-  accentTheme: AccentTheme;
+  themeMode: ThemeMode;
+  accentId: AccentId;
   paperTheme: PaperTheme;
   fontFamily: ReadingFont;
   fontSize: number; // 14 - 28

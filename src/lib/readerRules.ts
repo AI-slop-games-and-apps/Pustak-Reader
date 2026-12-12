@@ -10,9 +10,8 @@ import type {
 } from '../types/ebook';
 
 export const DEFAULT_READER_SETTINGS: ReaderSettings = {
-  darkMode: false,
-  followSystemColorPalette: false,
-  accentTheme: 'sage',
+  themeMode: 'system',
+  accentId: 'system',
   paperTheme: 'alabaster',
   fontFamily: 'lora',
   fontSize: 17,

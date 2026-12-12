@@ -22,9 +22,18 @@ import {
   shouldCommitSwipe,
 } from './swipePhysics';
 import {
-  deriveSystemPaletteTokens,
+  BUILTIN_ACCENT_LIST,
+  SURFACE_TINT_SPEC,
+  contrastRatio,
+  deriveAccentRamp,
+  migrateLegacyAppearanceSettings,
+  mixRgb,
   parseCssRgb,
+  resolveEffectiveDarkMode,
   resolvePaperThemeSelection,
+  resolveThemeModeSelection,
+  resolveThemeTokens,
+  resolveToggleDarkMode,
 } from './systemPalette';
 
 test('detectSpreadMode adapts 2-page vs 1-page by window shape when auto is enabled', () => {
@@ -172,45 +181,156 @@ test('swipePhysics computes progress, boundary resistance, and commit thresholds
   assert.ok(visuals.edgeShadowOpacity > 0.35);
 });
 
-test('resolvePaperThemeSelection switches darkMode on for dark papers and back off for light papers', () => {
+test('resolvePaperThemeSelection switches themeMode to dark for dark papers and light for light papers', () => {
   assert.deepEqual(resolvePaperThemeSelection('night-slate'), {
     paperTheme: 'night-slate',
-    darkMode: true,
+    themeMode: 'dark',
   });
   assert.deepEqual(resolvePaperThemeSelection('oled-black'), {
     paperTheme: 'oled-black',
-    darkMode: true,
+    themeMode: 'dark',
   });
   assert.deepEqual(resolvePaperThemeSelection('alabaster'), {
     paperTheme: 'alabaster',
-    darkMode: false,
+    themeMode: 'light',
   });
   assert.deepEqual(resolvePaperThemeSelection('sepia'), {
     paperTheme: 'sepia',
-    darkMode: false,
+    themeMode: 'light',
   });
   assert.deepEqual(resolvePaperThemeSelection('sage-paper'), {
     paperTheme: 'sage-paper',
-    darkMode: false,
+    themeMode: 'light',
   });
 });
 
-test('systemPalette parses CSS rgb/hex colors and derives light & dark Material 3 tokens', () => {
+test('themeMode toggles and system resolution never mutate accentId and align reading paper', () => {
+  assert.equal(resolveEffectiveDarkMode('system', true), true);
+  assert.equal(resolveEffectiveDarkMode('system', false), false);
+  assert.equal(resolveEffectiveDarkMode('light', true), false);
+  assert.equal(resolveEffectiveDarkMode('dark', false), true);
+
+  assert.deepEqual(resolveToggleDarkMode(false, 'alabaster'), {
+    themeMode: 'dark',
+    paperTheme: 'night-slate',
+  });
+  assert.deepEqual(resolveToggleDarkMode(true, 'oled-black'), {
+    themeMode: 'light',
+    paperTheme: 'alabaster',
+  });
+  assert.deepEqual(resolveThemeModeSelection('system', true, 'sepia'), {
+    themeMode: 'system',
+    paperTheme: 'night-slate',
+  });
+});
+
+test('all preserved built-in Pustak Reader palettes achieve >= 4.5:1 contrast on tinted surfaces', () => {
+  for (const palette of BUILTIN_ACCENT_LIST) {
+    for (const isDark of [false, true]) {
+      const ramp = isDark ? palette.dark : palette.light;
+      const accentRgb = parseCssRgb(ramp.accent);
+      const onAccentRgb = parseCssRgb(ramp.onAccent);
+      assert.ok(accentRgb, `valid accent hex for ${palette.id}`);
+      assert.ok(onAccentRgb, `valid onAccent hex for ${palette.id}`);
+      const spec = isDark ? SURFACE_TINT_SPEC.dark : SURFACE_TINT_SPEC.light;
+      const canvas = mixRgb(spec.canvas.base, accentRgb, spec.canvas.ratio);
+      const surface = mixRgb(spec.surface.base, accentRgb, spec.surface.ratio);
+      const subtle = mixRgb(spec.surfaceSubtle.base, accentRgb, spec.surfaceSubtle.ratio);
+
+      assert.ok(contrastRatio(accentRgb, canvas) >= 4.5, `${palette.id} dark=${isDark} canvas`);
+      assert.ok(contrastRatio(accentRgb, surface) >= 4.5, `${palette.id} dark=${isDark} surface`);
+      assert.ok(contrastRatio(accentRgb, subtle) >= 4.5, `${palette.id} dark=${isDark} subtle`);
+      assert.ok(contrastRatio(accentRgb, onAccentRgb) >= 4.5, `${palette.id} dark=${isDark} onAccent`);
+    }
+  }
+});
+
+test('deriveAccentRamp enforces WCAG 4.5:1 across reference vectors and falls back to Forest Sage when unusable', () => {
   assert.deepEqual(parseCssRgb('rgb(59, 130, 246)'), { r: 59, g: 130, b: 246 });
   assert.deepEqual(parseCssRgb('rgba(16, 185, 129, 1)'), { r: 16, g: 185, b: 129 });
   assert.equal(parseCssRgb('rgba(0, 0, 0, 0)'), null);
   assert.deepEqual(parseCssRgb('#6750a4'), { r: 103, g: 80, b: 164 });
 
-  const lightTokens = deriveSystemPaletteTokens({ r: 103, g: 80, b: 164 }, false);
-  const darkTokens = deriveSystemPaletteTokens({ r: 103, g: 80, b: 164 }, true);
-  assert.equal(lightTokens['--m3-on-primary'], '#ffffff');
-  assert.match(lightTokens['--m3-primary'], /^#[0-9a-f]{6}$/);
-  assert.match(lightTokens['--m3-secondary-container'], /^#[0-9a-f]{6}$/);
-  assert.match(darkTokens['--m3-primary'], /^#[0-9a-f]{6}$/);
-  assert.notEqual(lightTokens['--m3-surface'], darkTokens['--m3-surface']);
+  const vectors = ['#2563EB', '#FBC02D', '#E91E63', '#4CAF50'];
+  for (const hex of vectors) {
+    const seed = parseCssRgb(hex)!;
+    for (const isDark of [false, true]) {
+      const ramp = deriveAccentRamp(seed, isDark);
+      assert.ok(ramp, `derived ramp for ${hex} dark=${isDark}`);
+      const accentRgb = parseCssRgb(ramp.accent)!;
+      const onAccentRgb = parseCssRgb(ramp.onAccent)!;
+      const spec = isDark ? SURFACE_TINT_SPEC.dark : SURFACE_TINT_SPEC.light;
+      const canvas = mixRgb(spec.canvas.base, accentRgb, spec.canvas.ratio);
+      const surface = mixRgb(spec.surface.base, accentRgb, spec.surface.ratio);
+      const subtle = mixRgb(spec.surfaceSubtle.base, accentRgb, spec.surfaceSubtle.ratio);
+
+      assert.ok(contrastRatio(accentRgb, canvas) >= 4.5, `${hex} dark=${isDark} canvas`);
+      assert.ok(contrastRatio(accentRgb, surface) >= 4.5, `${hex} dark=${isDark} surface`);
+      assert.ok(contrastRatio(accentRgb, subtle) >= 4.5, `${hex} dark=${isDark} subtle`);
+      assert.ok(contrastRatio(accentRgb, onAccentRgb) >= 4.5, `${hex} dark=${isDark} onAccent`);
+    }
+  }
+
+  // Yellow must be significantly darkened in light mode and preserved in dark mode
+  const yellowLight = deriveAccentRamp(parseCssRgb('#FBC02D')!, false)!;
+  const yellowDark = deriveAccentRamp(parseCssRgb('#FBC02D')!, true)!;
+  assert.notEqual(yellowLight.accent, '#fbc02d');
+  assert.equal(yellowDark.accent, '#fbc02d');
+
+  // Desaturated gray is rejected and resolveThemeTokens falls back to Forest Sage
+  assert.equal(deriveAccentRamp({ r: 128, g: 128, b: 128 }, false), null);
+  const fallback = resolveThemeTokens('system', false, { r: 128, g: 128, b: 128 });
+  assert.equal(fallback.usedSystemAccent, false);
+  assert.equal(fallback.resolvedPaletteId, 'sage');
+  assert.equal(fallback.ramp.accent, '#2f5d46');
 });
 
-test('DEFAULT_READER_SETTINGS enables direct PDF rendering by default and starts zoom at 100%', () => {
+test('migrateLegacyAppearanceSettings converts old keys cleanly and defaults fresh installs to system', () => {
+  assert.deepEqual(migrateLegacyAppearanceSettings({}), {
+    themeMode: 'system',
+    accentId: 'system',
+    migrated: false,
+  });
+  assert.deepEqual(
+    migrateLegacyAppearanceSettings({
+      followSystemColorPalette: true,
+      darkMode: false,
+      accentTheme: 'indigo',
+    }),
+    {
+      themeMode: 'system',
+      accentId: 'system',
+      migrated: true,
+    }
+  );
+  assert.deepEqual(
+    migrateLegacyAppearanceSettings({
+      followSystemColorPalette: false,
+      darkMode: true,
+      accentTheme: 'clay',
+    }),
+    {
+      themeMode: 'dark',
+      accentId: 'clay',
+      migrated: true,
+    }
+  );
+  assert.deepEqual(
+    migrateLegacyAppearanceSettings({
+      themeMode: 'light',
+      accentId: 'teal',
+    }),
+    {
+      themeMode: 'light',
+      accentId: 'teal',
+      migrated: false,
+    }
+  );
+});
+
+test('DEFAULT_READER_SETTINGS defaults to system theme & accent, direct PDF rendering, and 100% zoom', () => {
+  assert.equal(DEFAULT_READER_SETTINGS.themeMode, 'system');
+  assert.equal(DEFAULT_READER_SETTINGS.accentId, 'system');
   assert.equal(DEFAULT_READER_SETTINGS.directPdfRendering, true);
   assert.equal(DEFAULT_READER_SETTINGS.readerZoom, 1);
 });

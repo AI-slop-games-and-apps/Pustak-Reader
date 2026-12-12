@@ -27,6 +27,9 @@ qt_add_executable(pustak-reader
 qt_add_qml_module(pustak-reader
     URI PustakReader
     VERSION 1.0
+    SOURCES
+        src/ThemeManager.h
+        src/ThemeManager.cpp
     QML_FILES
         qml/Main.qml
         qml/ThemePalette.qml
@@ -38,6 +41,10 @@ qt_add_qml_module(pustak-reader
         qml/BookReaderView.qml
         qml/SettingsSheet.qml
         qml/AboutDetailPage.qml
+)
+
+target_include_directories(pustak-reader PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 
 target_link_libraries(pustak-reader PRIVATE

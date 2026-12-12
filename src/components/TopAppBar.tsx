@@ -1,9 +1,11 @@
-import { Settings } from 'lucide-react';
+import { Moon, Settings, Sun } from 'lucide-react';
 import type { AppSection } from '../types/ebook';
 
 interface TopAppBarProps {
   activeSection: AppSection;
   onSelectSection: (section: AppSection) => void;
+  effectiveDarkMode: boolean;
+  onToggleDarkMode: () => void;
   onOpenSettings: () => void;
   noteCount: number;
 }
@@ -11,6 +13,8 @@ interface TopAppBarProps {
 export function TopAppBar({
   activeSection,
   onSelectSection,
+  effectiveDarkMode,
+  onToggleDarkMode,
   onOpenSettings,
   noteCount,
 }: TopAppBarProps) {
@@ -20,7 +24,7 @@ export function TopAppBar({
   ];
 
   return (
-    <header className="sticky top-0 z-30 border-b border-[var(--m3-outline-variant)]/60 bg-[var(--m3-surface)]/92 backdrop-blur-md">
+    <header className="sticky top-0 z-30 border-b border-[var(--m3-outline-variant)]/70 bg-[var(--m3-surface)]/92 backdrop-blur-md">
       <div className="mx-auto flex h-14 sm:h-16 max-w-7xl items-center justify-between gap-2 sm:gap-8 px-3 sm:px-6 lg:px-8">
         {/* Zone 1: Single text element wordmark */}
         <button
@@ -59,8 +63,23 @@ export function TopAppBar({
           })}
         </nav>
 
-        {/* Zone 3: Single Settings icon action */}
-        <div className="flex items-center shrink-0">
+        {/* Zone 3: Quick Light/Dark Toggle + Settings icon actions */}
+        <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={onToggleDarkMode}
+            data-testid="top-bar-theme-toggle"
+            aria-label={effectiveDarkMode ? 'Switch to light mode' : 'Switch to dark mode'}
+            title={effectiveDarkMode ? 'Switch to light mode' : 'Switch to dark mode'}
+            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-[var(--m3-on-surface-variant)] transition-colors hover:bg-[var(--m3-surface-high)] hover:text-[var(--m3-on-surface)] active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--m3-primary)]"
+          >
+            {effectiveDarkMode ? (
+              <Sun className="h-5 w-5" aria-hidden="true" />
+            ) : (
+              <Moon className="h-5 w-5" aria-hidden="true" />
+            )}
+          </button>
+
           <button
             type="button"
             onClick={onOpenSettings}

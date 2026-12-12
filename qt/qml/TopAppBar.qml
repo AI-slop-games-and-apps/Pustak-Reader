@@ -8,6 +8,7 @@ Rectangle {
     property int noteCount: 0
 
     signal selectSection(string section)
+    signal toggleDarkMode()
     signal openSettings()
 
     implicitHeight: width < 640 ? 56 : 64
@@ -92,30 +93,59 @@ Rectangle {
 
         Item { Layout.fillWidth: true }
 
-        // Zone 3: Single Settings icon button (44x44)
-        Rectangle {
-            implicitWidth: 44
-            implicitHeight: 44
-            radius: 22
+        // Zone 3: Quick Light/Dark Toggle + Settings icon buttons (44x44)
+        Row {
+            spacing: 2
             Layout.alignment: Qt.AlignVCenter
-            color: settingsArea.pressed
-                ? topBar.theme.surfaceHighest
-                : (settingsArea.containsMouse ? topBar.theme.surfaceHigh : "transparent")
 
-            M3Icon {
-                anchors.centerIn: parent
-                name: "settings"
-                iconColor: topBar.theme.onSurfaceVariant
-                width: 20
-                height: 20
+            Rectangle {
+                implicitWidth: 44
+                implicitHeight: 44
+                radius: 22
+                color: themeToggleArea.pressed
+                    ? topBar.theme.surfaceHighest
+                    : (themeToggleArea.containsMouse ? topBar.theme.surfaceHigh : "transparent")
+
+                M3Icon {
+                    anchors.centerIn: parent
+                    name: topBar.theme.darkMode ? "sun" : "moon"
+                    iconColor: topBar.theme.onSurfaceVariant
+                    width: 20
+                    height: 20
+                }
+
+                MouseArea {
+                    id: themeToggleArea
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: topBar.toggleDarkMode()
+                }
             }
 
-            MouseArea {
-                id: settingsArea
-                anchors.fill: parent
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onClicked: topBar.openSettings()
+            Rectangle {
+                implicitWidth: 44
+                implicitHeight: 44
+                radius: 22
+                color: settingsArea.pressed
+                    ? topBar.theme.surfaceHighest
+                    : (settingsArea.containsMouse ? topBar.theme.surfaceHigh : "transparent")
+
+                M3Icon {
+                    anchors.centerIn: parent
+                    name: "settings"
+                    iconColor: topBar.theme.onSurfaceVariant
+                    width: 20
+                    height: 20
+                }
+
+                MouseArea {
+                    id: settingsArea
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: topBar.openSettings()
+                }
             }
         }
     }

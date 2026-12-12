@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
 import QtCore
+import PustakReader
 
 ApplicationWindow {
     id: root
@@ -10,17 +11,42 @@ ApplicationWindow {
     height: 820
     visible: true
     title: qsTr("Pustak Reader")
-    color: appTheme.surface
+    color: ThemeManager.canvasColor
 
     property string activeSection: "library"
     property var activeBook: null
+    property bool lastEffectiveDark: ThemeManager.effectiveDarkMode
+
+    function alignPaperToDarkMode(isDark) {
+        if (isDark) {
+            if (appSettings.paperTheme !== "oled-black") {
+                appSettings.paperTheme = "night-slate"
+            }
+        } else {
+            if (appSettings.paperTheme === "night-slate" || appSettings.paperTheme === "oled-black") {
+                appSettings.paperTheme = "alabaster"
+            }
+        }
+    }
+
+    Component.onCompleted: {
+        alignPaperToDarkMode(ThemeManager.effectiveDarkMode)
+    }
+
+    Connections {
+        target: ThemeManager
+        function onThemeChanged() {
+            var nowDark = ThemeManager.effectiveDarkMode
+            if (nowDark !== root.lastEffectiveDark) {
+                root.lastEffectiveDark = nowDark
+                root.alignPaperToDarkMode(nowDark)
+            }
+        }
+    }
 
     Settings {
         id: appSettings
-        property bool darkMode: false
-        property bool followSystemPalette: false
         property bool warmNightFilter: false
-        property string accentTheme: "sage"
         property string paperTheme: "alabaster"
         property string fontFamily: "lora"
         property int fontSize: 17
@@ -43,17 +69,14 @@ ApplicationWindow {
 
     ThemePalette {
         id: appTheme
-        darkMode: appSettings.darkMode
-        accentTheme: appSettings.accentTheme
-        followSystemPalette: appSettings.followSystemPalette
         paperTheme: appSettings.paperTheme
     }
 
-    Material.theme: appSettings.darkMode ? Material.Dark : Material.Light
-    Material.primary: appTheme.primary
-    Material.accent: appTheme.primary
-    Material.background: appTheme.surface
-    Material.foreground: appTheme.onSurface
+    Material.theme: ThemeManager.effectiveDarkMode ? Material.Dark : Material.Light
+    Material.primary: ThemeManager.accentColor
+    Material.accent: ThemeManager.accentColor
+    Material.background: ThemeManager.canvasColor
+    Material.foreground: ThemeManager.textPrimaryColor
 
     readonly property bool isTwoPageSpread: appSettings.autoTwoPageByShape
         ? (width >= 900 && (width / Math.max(height, 1)) >= 1.15)
@@ -70,6 +93,7 @@ ApplicationWindow {
             activeSection: root.activeSection
             noteCount: notesManager.count
             onSelectSection: function(sec) { root.activeSection = sec }
+            onToggleDarkMode: ThemeManager.toggleDarkMode()
             onOpenSettings: settingsSheet.open()
         }
 

@@ -393,12 +393,13 @@ Popup {
                     Repeater {
                         model: [
                             { path: "qt/CMakeLists.txt", summary: "Qt 6.5+ cross-platform CMake configuration for Debian Linux & Android APK builds." },
+                            { path: "qt/src/ThemeManager.cpp", summary: "QML singleton for independent Theme Mode & Accent, WCAG 4.5:1 system ramps, accent-tinted surfaces, and Qt Quick Controls style selection." },
                             { path: "qt/src/BookManager.cpp", summary: "Handles EPUB/MOBI/PDF library import, platform-specific file copying, and highlights." },
                             { path: "qt/src/NotesManager.cpp", summary: "Saves and manages each reading note as a standalone Markdown (.md) file." },
-                            { path: "qt/qml/ThemePalette.qml", summary: "Material Design 3 tonal color tokens with system color palette support." },
+                            { path: "qt/qml/ThemePalette.qml", summary: "Bridges ThemeManager semantic tokens and Pustak Reader's 5 reading paper surfaces." },
                             { path: "qt/qml/LibraryView.qml", summary: "Adaptive mobile compact toolbar, 2-row View Mode menu, and 1–4 column shelf." },
                             { path: "qt/qml/BookReaderView.qml", summary: "1/2-page adaptive spread, page curl/slide/fade transitions, swipe turns, and reader toolbar." },
-                            { path: "qt/qml/SettingsSheet.qml", summary: "Material 3 Appearance, Fonts, Layout, and expandable About views." }
+                            { path: "qt/qml/SettingsSheet.qml", summary: "Material 3 Appearance, Fonts, Layout, Interface Style, and expandable About views." }
                         ]
 
                         delegate: Rectangle {

@@ -72,7 +72,7 @@ Item {
                 radius: width / 2
                 anchors.verticalCenter: parent.verticalCenter
                 x: switchRow.checked ? (track.width - width - 4) : 8
-                color: switchRow.checked ? switchRow.theme.onPrimary : switchRow.theme.outline
+                color: switchRow.checked ? "#ffffff" : switchRow.theme.outline
 
                 Behavior on x { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
                 Behavior on width { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }

@@ -1,32 +1,38 @@
 import { useEffect, useState } from 'react';
-import { ChevronRight, Moon, Sun, X } from 'lucide-react';
-import { resolvePaperThemeSelection } from '../lib/systemPalette';
+import { ChevronRight, Monitor, Moon, Sun, X } from 'lucide-react';
+import {
+  BUILTIN_ACCENT_LIST,
+  resolvePaperThemeSelection,
+  resolveThemeModeSelection,
+} from '../lib/systemPalette';
 import { AboutDetailPage, type AboutSectionId } from './AboutDetailPage';
 import type {
-  AccentTheme,
   MobileBooksPerRow,
   PageAnimationStyle,
   PageMarginPreset,
   PaperTheme,
   ReaderSettings,
   ReadingFont,
+  ThemeMode,
 } from '../types/ebook';
 
 interface SettingsModalProps {
   isOpen: boolean;
   onClose: () => void;
   settings: ReaderSettings;
+  effectiveDarkMode: boolean;
+  systemPrefersDark: boolean;
+  usedSystemAccent: boolean;
   systemAccentHex: string | null;
   onUpdateSettings: (patch: Partial<ReaderSettings>) => void;
 }
 
 type SettingsTab = 'appearance' | 'typography' | 'layout' | 'about';
 
-const ACCENT_OPTIONS: Array<{ id: AccentTheme; label: string; swatch: string }> = [
-  { id: 'sage', label: 'Forest Sage', swatch: '#2f5d46' },
-  { id: 'indigo', label: 'Deep Indigo', swatch: '#3b4f92' },
-  { id: 'clay', label: 'Terracotta', swatch: '#8a432b' },
-  { id: 'teal', label: 'Ocean Teal', swatch: '#1a626a' },
+const THEME_MODE_OPTIONS: Array<{ id: ThemeMode; label: string }> = [
+  { id: 'system', label: 'System' },
+  { id: 'light', label: 'Light' },
+  { id: 'dark', label: 'Dark' },
 ];
 
 const PAPER_THEMES: Array<{
@@ -92,7 +98,7 @@ function M3Switch({
         <span
           className={`inline-block rounded-full transition-transform ${
             checked
-              ? 'h-6 w-6 translate-x-6 bg-[var(--m3-on-primary)]'
+              ? 'h-6 w-6 translate-x-6 bg-white shadow-xs'
               : 'h-4 w-4 translate-x-1.5 bg-[var(--m3-outline)]'
           }`}
         />
@@ -105,6 +111,9 @@ export function SettingsModal({
   isOpen,
   onClose,
   settings,
+  effectiveDarkMode,
+  systemPrefersDark,
+  usedSystemAccent,
   systemAccentHex,
   onUpdateSettings,
 }: SettingsModalProps) {
@@ -239,86 +248,132 @@ export function SettingsModal({
         <div className="flex-1 overflow-y-auto px-4 sm:px-6 pb-6 space-y-6">
           {activeTab === 'appearance' && (
             <>
-              <div className="rounded-2xl bg-[var(--m3-surface-low)] px-4 py-1 divide-y divide-[var(--m3-outline-variant)]/50">
-                <M3Switch
-                  id="setting-dark-mode"
-                  checked={settings.darkMode}
-                  onChange={(darkMode) =>
-                    onUpdateSettings({
-                      darkMode,
-                      paperTheme: darkMode
-                        ? settings.paperTheme === 'oled-black'
-                          ? 'oled-black'
-                          : 'night-slate'
-                        : settings.paperTheme === 'night-slate' ||
-                            settings.paperTheme === 'oled-black'
-                          ? 'alabaster'
-                          : settings.paperTheme,
-                    })
-                  }
-                  label="Dark mode for night reading"
-                  description="Switches the entire Material 3 interface and reading canvas to low-glare dark surfaces."
-                />
-                <M3Switch
-                  id="setting-system-palette"
-                  checked={settings.followSystemColorPalette}
-                  onChange={(followSystemColorPalette) =>
-                    onUpdateSettings({ followSystemColorPalette })
-                  }
-                  label="Follow system color palette"
-                  description="Uses your Android Material You or Linux desktop accent color to subtly theme toggles, tabs, and controls when available."
-                />
-                <M3Switch
-                  id="setting-warm-filter"
-                  checked={settings.warmNightFilter}
-                  onChange={(warmNightFilter) => onUpdateSettings({ warmNightFilter })}
-                  label="Warm amber night filter"
-                  description="Applies a gentle warm tint over book pages to ease eye strain in dark rooms."
-                />
-              </div>
-
-              {/* Dynamic Material Accent Seed */}
+              {/* Theme Mode (Three-way: System / Light / Dark) */}
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-sm font-semibold text-[var(--m3-on-surface)]">
-                    Material You Accent Palette
-                  </h3>
-                  {settings.followSystemColorPalette && (
-                    <span className="inline-flex items-center gap-1.5 text-xs text-[var(--m3-on-surface-variant)]">
-                      {systemAccentHex && (
-                        <span
-                          style={{ backgroundColor: systemAccentHex }}
-                          className="h-3 w-3 rounded-full border border-black/15"
-                          aria-hidden="true"
-                        />
-                      )}
-                      {systemAccentHex ? 'Using system accent' : 'System color unavailable'}
-                    </span>
-                  )}
+                  <div>
+                    <h3 className="text-sm font-semibold text-[var(--m3-on-surface)]">
+                      Theme Mode
+                    </h3>
+                    <p className="text-xs text-[var(--m3-on-surface-variant)]">
+                      Controls light and dark surfaces across the entire app without changing your accent color.
+                    </p>
+                  </div>
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                  {ACCENT_OPTIONS.map((opt) => {
-                    const active =
-                      !settings.followSystemColorPalette && settings.accentTheme === opt.id;
+                <div
+                  role="group"
+                  aria-label="Theme mode"
+                  className="grid grid-cols-3 gap-1 rounded-full border border-[var(--m3-outline-variant)] bg-[var(--m3-surface-low)] p-1"
+                >
+                  {THEME_MODE_OPTIONS.map((opt) => {
+                    const active = settings.themeMode === opt.id;
                     return (
                       <button
                         key={opt.id}
                         type="button"
+                        data-testid={`theme-mode-${opt.id}`}
                         onClick={() =>
-                          onUpdateSettings({
-                            accentTheme: opt.id,
-                            followSystemColorPalette: false,
-                          })
+                          onUpdateSettings(
+                            resolveThemeModeSelection(
+                              opt.id,
+                              systemPrefersDark,
+                              settings.paperTheme
+                            )
+                          )
                         }
                         aria-pressed={active}
-                        className={`flex min-h-[48px] items-center gap-2.5 rounded-2xl border px-3.5 py-2.5 text-left text-xs font-medium transition-colors ${
+                        className={`inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-full px-3 text-xs sm:text-sm font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--m3-primary)] ${
+                          active
+                            ? 'bg-[var(--m3-primary)] text-[var(--m3-on-primary)] font-semibold'
+                            : 'text-[var(--m3-on-surface-variant)] hover:text-[var(--m3-on-surface)]'
+                        }`}
+                      >
+                        {opt.id === 'system' && (
+                          <Monitor className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        )}
+                        {opt.id === 'light' && (
+                          <Sun className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        )}
+                        {opt.id === 'dark' && (
+                          <Moon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        )}
+                        <span>{opt.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Accent Color (System + Pustak Reader's 4 Preserved Built-In Palettes) */}
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-semibold text-[var(--m3-on-surface)]">
+                      Accent Color
+                    </h3>
+                    <p className="text-xs text-[var(--m3-on-surface-variant)]">
+                      Subtly tints surfaces, borders, and controls across every view.
+                    </p>
+                  </div>
+                </div>
+
+                {/* System Accent Choice */}
+                <button
+                  type="button"
+                  data-testid="accent-option-system"
+                  onClick={() => onUpdateSettings({ accentId: 'system' })}
+                  aria-pressed={settings.accentId === 'system'}
+                  className={`flex min-h-[50px] w-full items-center justify-between gap-3 rounded-2xl border px-4 py-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--m3-primary)] ${
+                    settings.accentId === 'system'
+                      ? 'border-[var(--m3-primary)] bg-[var(--m3-primary-container)] text-[var(--m3-on-primary-container)] font-semibold'
+                      : 'border-[var(--m3-outline-variant)] bg-[var(--m3-surface-low)] text-[var(--m3-on-surface)] hover:bg-[var(--m3-surface-container)]'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span
+                      style={{
+                        backgroundColor:
+                          systemAccentHex ??
+                          (effectiveDarkMode ? '#93d5b2' : '#2f5d46'),
+                      }}
+                      className="h-4 w-4 shrink-0 rounded-full border border-black/15"
+                      aria-hidden="true"
+                    />
+                    <span className="text-xs sm:text-sm font-semibold truncate">
+                      System accent
+                    </span>
+                  </div>
+                  <span className="text-xs opacity-80 whitespace-nowrap shrink-0">
+                    {usedSystemAccent && systemAccentHex
+                      ? 'Following OS'
+                      : systemAccentHex
+                      ? 'OS accent detected'
+                      : 'Forest Sage fallback'}
+                  </span>
+                </button>
+
+                {/* Built-in 2x2 Palette Grid */}
+                <div className="grid grid-cols-2 gap-2.5">
+                  {BUILTIN_ACCENT_LIST.map((opt) => {
+                    const active = settings.accentId === opt.id;
+                    const displaySwatch = effectiveDarkMode
+                      ? opt.dark.accent
+                      : opt.light.accent;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        data-testid={`accent-option-${opt.id}`}
+                        onClick={() => onUpdateSettings({ accentId: opt.id })}
+                        aria-pressed={active}
+                        className={`flex min-h-[48px] items-center gap-2.5 rounded-2xl border px-3.5 py-2.5 text-left text-xs sm:text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--m3-primary)] ${
                           active
                             ? 'border-[var(--m3-primary)] bg-[var(--m3-primary-container)] text-[var(--m3-on-primary-container)] font-semibold'
                             : 'border-[var(--m3-outline-variant)] bg-[var(--m3-surface-low)] text-[var(--m3-on-surface)] hover:bg-[var(--m3-surface-container)]'
                         }`}
                       >
                         <span
-                          style={{ backgroundColor: opt.swatch }}
+                          style={{ backgroundColor: displaySwatch }}
                           className="h-4 w-4 shrink-0 rounded-full border border-black/15"
                           aria-hidden="true"
                         />
@@ -327,6 +382,17 @@ export function SettingsModal({
                     );
                   })}
                 </div>
+              </div>
+
+              {/* Warm Amber Night Filter */}
+              <div className="rounded-2xl border border-[var(--m3-outline-variant)]/50 bg-[var(--m3-surface-low)] px-4 py-1">
+                <M3Switch
+                  id="setting-warm-filter"
+                  checked={settings.warmNightFilter}
+                  onChange={(warmNightFilter) => onUpdateSettings({ warmNightFilter })}
+                  label="Warm amber night filter"
+                  description="Applies a gentle warm tint over book pages to ease eye strain in dark rooms."
+                />
               </div>
 
               {/* Reading Paper Colors */}
