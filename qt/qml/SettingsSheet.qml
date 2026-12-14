@@ -24,10 +24,96 @@ Popup {
     width: parent ? (isMobile ? parent.width : Math.min(parent.width - 48, 640)) : 380
     height: parent ? Math.min(parent.height * (isMobile ? 0.90 : 0.86), 720) : 640
     x: parent ? Math.round((parent.width - width) / 2) : 0
-    y: parent ? (isMobile ? (parent.height - height) : Math.round((parent.height - height) / 2)) : 0
+
+    readonly property real restingY: parent
+        ? (isMobile ? (parent.height - height) : Math.round((parent.height - height) / 2))
+        : 0
+    property real dragOffsetY: 0
+    property bool draggingSheet: false
+
+    y: restingY
+
+    onDragOffsetYChanged: {
+        if (opened) {
+            y = restingY + dragOffsetY
+        }
+    }
+
+    onRestingYChanged: {
+        if (opened && !draggingSheet) {
+            y = restingY + dragOffsetY
+        }
+    }
+
+    onAboutToShow: {
+        dragOffsetY = 0
+        draggingSheet = false
+    }
+
+    onClosed: {
+        dragOffsetY = 0
+        draggingSheet = false
+    }
+
+    NumberAnimation {
+        id: dragSnapBackAnim
+        target: settingsSheet
+        property: "dragOffsetY"
+        to: 0
+        duration: 220
+        easing.type: Easing.OutCubic
+    }
+
+    enter: Transition {
+        ParallelAnimation {
+            NumberAnimation {
+                property: "y"
+                from: settingsSheet.parent ? settingsSheet.parent.height : (settingsSheet.restingY + 320)
+                to: settingsSheet.restingY
+                duration: 280
+                easing.type: Easing.OutCubic
+            }
+            NumberAnimation {
+                property: "opacity"
+                from: 0.0
+                to: 1.0
+                duration: 200
+                easing.type: Easing.OutCubic
+            }
+        }
+    }
+
+    exit: Transition {
+        ParallelAnimation {
+            NumberAnimation {
+                property: "y"
+                from: settingsSheet.y
+                to: settingsSheet.parent ? settingsSheet.parent.height : (settingsSheet.restingY + 320)
+                duration: 240
+                easing.type: Easing.InCubic
+            }
+            NumberAnimation {
+                property: "opacity"
+                from: 1.0
+                to: 0.0
+                duration: 200
+                easing.type: Easing.InCubic
+            }
+        }
+    }
 
     Overlay.modal: Rectangle {
         color: "#80000000"
+        opacity: settingsSheet.opened
+            ? Math.max(0.2, 1.0 - (settingsSheet.dragOffsetY / 360.0))
+            : 0.0
+        Behavior on opacity {
+            enabled: !settingsSheet.draggingSheet
+            NumberAnimation {
+                duration: 220
+                easing.type: Easing.OutCubic
+            }
+        }
     }
 
     background: Item {
@@ -52,70 +138,123 @@ Popup {
     contentItem: ColumnLayout {
         spacing: 0
 
-        // Mobile grab handle
+        // Interactive swipe-down handle + header zone
         Item {
-            visible: settingsSheet.isMobile
+            id: sheetDragZone
             Layout.fillWidth: true
-            implicitHeight: 16
+            implicitHeight: sheetHeaderColumn.implicitHeight
 
-            Rectangle {
-                anchors.horizontalCenter: parent.horizontalCenter
-                anchors.bottom: parent.bottom
-                width: 40
-                height: 4
-                radius: 2
-                color: settingsSheet.theme.outlineVariant
+            MouseArea {
+                id: sheetDragArea
+                anchors.fill: parent
+                property real pressGlobalY: 0
+                property real pressTimestamp: 0
+
+                onPressed: function(mouse) {
+                    dragSnapBackAnim.stop()
+                    var globalPt = mapToItem(settingsSheet.parent, mouse.x, mouse.y)
+                    pressGlobalY = globalPt.y
+                    pressTimestamp = Date.now()
+                    settingsSheet.draggingSheet = true
+                }
+
+                onPositionChanged: function(mouse) {
+                    if (!settingsSheet.draggingSheet) return
+                    var globalPt = mapToItem(settingsSheet.parent, mouse.x, mouse.y)
+                    settingsSheet.dragOffsetY = Math.max(0, globalPt.y - pressGlobalY)
+                }
+
+                onReleased: function(mouse) {
+                    if (!settingsSheet.draggingSheet) return
+                    settingsSheet.draggingSheet = false
+                    var globalPt = mapToItem(settingsSheet.parent, mouse.x, mouse.y)
+                    var dy = Math.max(0, globalPt.y - pressGlobalY)
+                    var elapsed = Math.max(16, Date.now() - pressTimestamp)
+                    var velocity = dy / elapsed
+                    if (dy >= 88 || velocity >= 0.55) {
+                        settingsSheet.close()
+                    } else {
+                        dragSnapBackAnim.start()
+                    }
+                }
+
+                onCanceled: {
+                    settingsSheet.draggingSheet = false
+                    dragSnapBackAnim.start()
+                }
             }
-        }
-
-        // Header
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.leftMargin: settingsSheet.isMobile ? 16 : 24
-            Layout.rightMargin: settingsSheet.isMobile ? 10 : 18
-            Layout.topMargin: settingsSheet.isMobile ? 12 : 20
-            Layout.bottomMargin: 12
-            spacing: 8
 
             ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 2
+                id: sheetHeaderColumn
+                anchors.left: parent.left
+                anchors.right: parent.right
+                spacing: 0
 
-                Text {
-                    text: qsTr("Reader Settings")
-                    color: settingsSheet.theme.onSurface
-                    font.pixelSize: 20
-                    font.weight: Font.DemiBold
-                }
-
-                Text {
-                    text: qsTr("Customize fonts, colors, page layout, and animation behavior")
-                    color: settingsSheet.theme.onSurfaceVariant
-                    font.pixelSize: 12
-                    wrapMode: Text.WordWrap
+                // Grab handle
+                Item {
                     Layout.fillWidth: true
-                }
-            }
+                    implicitHeight: 16
 
-            Rectangle {
-                implicitWidth: 44
-                implicitHeight: 44
-                radius: 22
-                color: closeArea.pressed ? settingsSheet.theme.surfaceHigh : "transparent"
-
-                M3Icon {
-                    anchors.centerIn: parent
-                    name: "close"
-                    iconColor: settingsSheet.theme.onSurfaceVariant
-                    width: 20
-                    height: 20
+                    Rectangle {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        anchors.bottom: parent.bottom
+                        width: 40
+                        height: 4
+                        radius: 2
+                        color: settingsSheet.theme.outlineVariant
+                    }
                 }
 
-                MouseArea {
-                    id: closeArea
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: settingsSheet.close()
+                // Header
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.leftMargin: settingsSheet.isMobile ? 16 : 24
+                    Layout.rightMargin: settingsSheet.isMobile ? 10 : 18
+                    Layout.topMargin: settingsSheet.isMobile ? 10 : 14
+                    Layout.bottomMargin: 12
+                    spacing: 8
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 2
+
+                        Text {
+                            text: qsTr("Reader Settings")
+                            color: settingsSheet.theme.onSurface
+                            font.pixelSize: 20
+                            font.weight: Font.DemiBold
+                        }
+
+                        Text {
+                            text: qsTr("Customize fonts, colors, page layout, and animation behavior")
+                            color: settingsSheet.theme.onSurfaceVariant
+                            font.pixelSize: 12
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
+                        }
+                    }
+
+                    Rectangle {
+                        implicitWidth: 44
+                        implicitHeight: 44
+                        radius: 22
+                        color: closeArea.pressed ? settingsSheet.theme.surfaceHigh : "transparent"
+
+                        M3Icon {
+                            anchors.centerIn: parent
+                            name: "close"
+                            iconColor: settingsSheet.theme.onSurfaceVariant
+                            width: 20
+                            height: 20
+                        }
+
+                        MouseArea {
+                            id: closeArea
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: settingsSheet.close()
+                        }
+                    }
                 }
             }
         }

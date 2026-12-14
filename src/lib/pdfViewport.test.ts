@@ -7,7 +7,9 @@ import {
   clampPdfZoom,
   computePinchFocalPan,
   computePinchZoom,
+  invertRgbPreservingHue,
   resolvePageChangePdfViewport,
+  resolvePdfDarkModePresentation,
 } from './pdfViewport';
 
 test('clampPdfZoom enforces [0.75, 3.0] bounds', () => {
@@ -61,4 +63,48 @@ test('resolvePageChangePdfViewport preserves exact zoom and pan across all pages
     locked: false,
   });
   assert.deepEqual(unlocked, { zoom: 1.65, panX: 0, panY: 0 });
+});
+
+test('resolvePdfDarkModePresentation switches between original, Night Slate, and OLED Black', () => {
+  const light = resolvePdfDarkModePresentation(false, 'alabaster');
+  assert.equal(light.inverted, false);
+  assert.equal(light.cssFilter, 'none');
+  assert.equal(light.backdropColor, '#ffffff');
+  assert.equal(light.invertAmount, 0);
+
+  const nightSlate = resolvePdfDarkModePresentation(true, 'night-slate');
+  assert.equal(nightSlate.inverted, true);
+  assert.equal(nightSlate.cssFilter, 'invert(0.91) hue-rotate(180deg)');
+  assert.equal(nightSlate.backdropColor, '#171717');
+  assert.equal(nightSlate.invertAmount, 0.91);
+
+  const oled = resolvePdfDarkModePresentation(true, 'oled-black');
+  assert.equal(oled.inverted, true);
+  assert.equal(oled.cssFilter, 'invert(1) hue-rotate(180deg)');
+  assert.equal(oled.backdropColor, '#000000');
+  assert.equal(oled.invertAmount, 1);
+});
+
+test('invertRgbPreservingHue maps white paper to dark, black ink to light, and keeps color hues', () => {
+  // White paper -> dark charcoal (#171717) at 0.91 and pure black (#000000) at 1.0
+  const whiteNight = invertRgbPreservingHue(255, 255, 255, 0.91);
+  assert.deepEqual(whiteNight, { r: 23, g: 23, b: 23 });
+
+  const whiteOled = invertRgbPreservingHue(255, 255, 255, 1.0);
+  assert.deepEqual(whiteOled, { r: 0, g: 0, b: 0 });
+
+  // Black ink -> crisp off-white (#e8e8e8) at 0.91 and pure white (#ffffff) at 1.0
+  const blackNight = invertRgbPreservingHue(0, 0, 0, 0.91);
+  assert.deepEqual(blackNight, { r: 232, g: 232, b: 232 });
+
+  const blackOled = invertRgbPreservingHue(0, 0, 0, 1.0);
+  assert.deepEqual(blackOled, { r: 255, g: 255, b: 255 });
+
+  // Blue ink stays predominantly blue (b > r and b > g) after invert + hue-rotate(180deg)
+  const blueDark = invertRgbPreservingHue(30, 80, 210, 0.91);
+  assert.ok(blueDark.b > blueDark.r && blueDark.b > blueDark.g);
+
+  // Red ink stays predominantly red (r > g and r > b) after invert + hue-rotate(180deg)
+  const redDark = invertRgbPreservingHue(200, 35, 35, 0.91);
+  assert.ok(redDark.r > redDark.g && redDark.r > redDark.b);
 });

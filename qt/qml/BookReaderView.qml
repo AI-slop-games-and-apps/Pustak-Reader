@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import PustakReader
 
 Item {
     id: readerRoot
@@ -626,7 +627,11 @@ Item {
         if (!book || !book.storedPath || pageIdx < 0 || pageIdx >= directPdfPageCount) return ""
         var rawPx = Math.max(640, Math.round(Math.max(320, viewportWidth) * zoomFactor * 1.6))
         var quantPx = Math.min(2400, Math.ceil(rawPx / 160) * 160)
-        return "image://pdfpage/" + pageIdx + "/" + quantPx + "/" + encodeURIComponent(book.storedPath)
+        var modeSegment = ""
+        if (readerRoot.theme.darkMode) {
+            modeSegment = (readerRoot.settings.paperTheme === "oled-black") ? "oled/" : "dark/"
+        }
+        return "image://pdfpage/" + pageIdx + "/" + quantPx + "/" + modeSegment + encodeURIComponent(book.storedPath)
     }
 
     function finishPageAnimation() {
@@ -1435,6 +1440,63 @@ Item {
                 to: 1.0
                 value: Number(readerRoot.settings.brightness)
                 onMoved: readerRoot.settings.brightness = value
+            }
+
+            Rectangle {
+                Layout.fillWidth: true
+                height: 1
+                color: readerRoot.theme.outlineVariant
+                opacity: 0.65
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 10
+
+                M3Icon {
+                    name: readerRoot.theme.darkMode ? "moon" : "sun"
+                    iconColor: readerRoot.theme.darkMode ? readerRoot.theme.primary : readerRoot.theme.onSurfaceVariant
+                    width: 16
+                    height: 16
+                }
+
+                Text {
+                    text: qsTr("Night mode")
+                    color: readerRoot.theme.onSurface
+                    font.pixelSize: 13
+                    font.weight: Font.Medium
+                    Layout.fillWidth: true
+                }
+
+                Rectangle {
+                    implicitWidth: 46
+                    implicitHeight: 26
+                    radius: 13
+                    color: readerRoot.theme.darkMode ? readerRoot.theme.primary : readerRoot.theme.surfaceHighest
+                    border.width: 2
+                    border.color: readerRoot.theme.darkMode ? readerRoot.theme.primary : readerRoot.theme.outline
+
+                    Behavior on color { ColorAnimation { duration: 150 } }
+                    Behavior on border.color { ColorAnimation { duration: 150 } }
+
+                    Rectangle {
+                        width: readerRoot.theme.darkMode ? 18 : 14
+                        height: width
+                        radius: width / 2
+                        anchors.verticalCenter: parent.verticalCenter
+                        x: readerRoot.theme.darkMode ? (parent.width - width - 4) : 5
+                        color: readerRoot.theme.darkMode ? "#ffffff" : readerRoot.theme.outline
+
+                        Behavior on x { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                        Behavior on width { NumberAnimation { duration: 150 } }
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: ThemeManager.toggleDarkMode()
+                    }
+                }
             }
         }
     }
@@ -2633,7 +2695,11 @@ Item {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         radius: readerRoot.useDirectPdf ? 14 : 20
-                        color: readerRoot.useDirectPdf ? "#ffffff" : readerRoot.theme.paperBackground
+                        color: readerRoot.useDirectPdf
+                            ? (readerRoot.theme.darkMode
+                                ? (readerRoot.settings.paperTheme === "oled-black" ? "#000000" : "#171717")
+                                : "#ffffff")
+                            : readerRoot.theme.paperBackground
                         border.width: 1
                         border.color: readerRoot.theme.paperBorder
                         clip: true
@@ -2942,7 +3008,11 @@ Item {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         radius: readerRoot.useDirectPdf ? 14 : 20
-                        color: readerRoot.useDirectPdf ? "#ffffff" : readerRoot.theme.paperBackground
+                        color: readerRoot.useDirectPdf
+                            ? (readerRoot.theme.darkMode
+                                ? (readerRoot.settings.paperTheme === "oled-black" ? "#000000" : "#171717")
+                                : "#ffffff")
+                            : readerRoot.theme.paperBackground
                         border.width: 1
                         border.color: readerRoot.theme.paperBorder
                         clip: true

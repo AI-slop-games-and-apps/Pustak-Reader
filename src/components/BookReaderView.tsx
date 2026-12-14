@@ -1524,6 +1524,8 @@ export function BookReaderView({
                 panX={pdfPan.x}
                 panY={pdfPan.y}
                 locked={pdfPositionLocked}
+                darkMode={effectiveDarkMode}
+                paperTheme={settings.paperTheme}
                 onViewportChange={updatePdfViewport}
               />
               {highlightMode && page.paragraphs.length > 0 && (
@@ -2641,7 +2643,38 @@ export function BookReaderView({
                     }
                     className="m3-slider w-full"
                   />
-                  <label className="flex items-center justify-between pt-1 text-xs cursor-pointer">
+                  <div className="flex items-center justify-between gap-3 border-t border-[var(--m3-outline-variant)]/70 pt-3">
+                    <span className="inline-flex items-center gap-2 text-xs font-medium text-[var(--m3-on-surface)]">
+                      {effectiveDarkMode ? (
+                        <Moon className="h-3.5 w-3.5 text-[var(--m3-primary)]" aria-hidden="true" />
+                      ) : (
+                        <Sun className="h-3.5 w-3.5 text-[var(--m3-on-surface-variant)]" aria-hidden="true" />
+                      )}
+                      Night mode
+                    </span>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={effectiveDarkMode}
+                      aria-label="Toggle night mode"
+                      data-testid="brightness-night-mode-toggle"
+                      onClick={onToggleDarkMode}
+                      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border-2 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--m3-primary)] ${
+                        effectiveDarkMode
+                          ? 'border-[var(--m3-primary)] bg-[var(--m3-primary)]'
+                          : 'border-[var(--m3-outline)] bg-[var(--m3-surface-highest)]'
+                      }`}
+                    >
+                      <span
+                        className={`inline-block rounded-full transition-transform ${
+                          effectiveDarkMode
+                            ? 'h-4 w-4 translate-x-5 bg-white shadow-xs'
+                            : 'h-3 w-3 translate-x-1 bg-[var(--m3-outline)]'
+                        }`}
+                      />
+                    </button>
+                  </div>
+                  <label className="flex items-center justify-between pt-0.5 text-xs text-[var(--m3-on-surface-variant)] cursor-pointer">
                     <span>Warm night filter</span>
                     <input
                       type="checkbox"

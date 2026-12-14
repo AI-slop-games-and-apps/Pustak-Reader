@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ChevronRight, Monitor, Moon, Sun, X } from 'lucide-react';
 import {
   BUILTIN_ACCENT_LIST,
@@ -119,12 +119,51 @@ export function SettingsModal({
 }: SettingsModalProps) {
   const [activeTab, setActiveTab] = useState<SettingsTab>('appearance');
   const [expandedAbout, setExpandedAbout] = useState<AboutSectionId | null>(null);
+  const [shouldRender, setShouldRender] = useState(isOpen);
+  const [isVisible, setIsVisible] = useState(false);
+  const [dragOffsetY, setDragOffsetY] = useState(0);
+  const [isDraggingSheet, setIsDraggingSheet] = useState(false);
+
+  const dragStateRef = useRef<{
+    active: boolean;
+    pointerId: number | null;
+    startY: number;
+    startTime: number;
+  }>({ active: false, pointerId: null, startY: 0, startTime: 0 });
 
   useEffect(() => {
-    if (!isOpen) {
-      setExpandedAbout(null);
-      return;
+    let raf1 = 0;
+    let raf2 = 0;
+    let closeTimer: number | undefined;
+
+    if (isOpen) {
+      setShouldRender(true);
+      setDragOffsetY(0);
+      setIsDraggingSheet(false);
+      raf1 = window.requestAnimationFrame(() => {
+        raf2 = window.requestAnimationFrame(() => {
+          setIsVisible(true);
+        });
+      });
+    } else {
+      setIsVisible(false);
+      setIsDraggingSheet(false);
+      closeTimer = window.setTimeout(() => {
+        setShouldRender(false);
+        setDragOffsetY(0);
+        setExpandedAbout(null);
+      }, 280);
     }
+
+    return () => {
+      if (raf1) window.cancelAnimationFrame(raf1);
+      if (raf2) window.cancelAnimationFrame(raf2);
+      if (closeTimer !== undefined) window.clearTimeout(closeTimer);
+    };
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         if (expandedAbout) {
@@ -138,7 +177,57 @@ export function SettingsModal({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isOpen, onClose, expandedAbout]);
 
-  if (!isOpen) return null;
+  if (!shouldRender) return null;
+
+  const handleSheetPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    // Don't hijack button clicks (e.g. Close button)
+    if ((e.target as HTMLElement).closest('button')) return;
+    dragStateRef.current = {
+      active: true,
+      pointerId: e.pointerId,
+      startY: e.clientY,
+      startTime: performance.now(),
+    };
+    setIsDraggingSheet(true);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore synthetic capture failures
+    }
+  };
+
+  const handleSheetPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const state = dragStateRef.current;
+    if (!state.active || state.pointerId !== e.pointerId) return;
+    const deltaY = Math.max(0, e.clientY - state.startY);
+    setDragOffsetY(deltaY);
+  };
+
+  const handleSheetPointerEnd = (e: React.PointerEvent<HTMLDivElement>) => {
+    const state = dragStateRef.current;
+    if (!state.active || state.pointerId !== e.pointerId) return;
+    state.active = false;
+    state.pointerId = null;
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Ignore release errors
+    }
+
+    const deltaY = Math.max(0, e.clientY - state.startY);
+    const elapsed = Math.max(16, performance.now() - state.startTime);
+    const velocity = deltaY / elapsed;
+    setIsDraggingSheet(false);
+
+    if (deltaY >= 88 || velocity >= 0.55) {
+      onClose();
+    } else {
+      setDragOffsetY(0);
+    }
+  };
 
   const activeFontClass =
     FONT_OPTIONS.find((f) => f.id === settings.fontFamily)?.className ?? 'font-book-lora';
@@ -179,9 +268,18 @@ export function SettingsModal({
     },
   ];
 
+  const backdropDragFactor = Math.max(0.2, 1 - dragOffsetY / 360);
+
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-xs sm:p-6"
+      data-testid="settings-backdrop"
+      data-state={isVisible ? 'open' : 'closing'}
+      style={{
+        opacity: isVisible ? backdropDragFactor : 0,
+      }}
+      className={`fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-xs sm:p-6 transition-opacity duration-250 ease-out motion-reduce:transition-none ${
+        isVisible ? 'pointer-events-auto' : 'pointer-events-none'
+      }`}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -190,29 +288,54 @@ export function SettingsModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="settings-dialog-title"
-        className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-t-[28px] sm:rounded-[28px] bg-[var(--m3-surface)] text-[var(--m3-on-surface)] shadow-2xl border border-[var(--m3-outline-variant)]/60"
+        data-testid="settings-dialog-sheet"
+        data-state={isVisible ? 'open' : 'closing'}
+        style={
+          isDraggingSheet
+            ? {
+                transform: `translate3d(0, ${dragOffsetY}px, 0)`,
+              }
+            : undefined
+        }
+        className={`flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-t-[28px] sm:rounded-[28px] bg-[var(--m3-surface)] text-[var(--m3-on-surface)] shadow-2xl border border-[var(--m3-outline-variant)]/60 will-change-transform motion-reduce:transition-none ${
+          isDraggingSheet
+            ? 'transition-none'
+            : isVisible
+            ? 'translate-y-0 opacity-100 transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]'
+            : 'translate-y-full sm:translate-y-16 opacity-0 transition-[transform,opacity] duration-250 ease-[cubic-bezier(0.4,0,1,1)]'
+        }`}
       >
-        {/* Mobile grab handle */}
-        <div className="mx-auto mt-3 h-1 w-10 rounded-full bg-[var(--m3-outline-variant)] sm:hidden" />
+        {/* Interactive swipe-down handle + header zone */}
+        <div
+          onPointerDown={handleSheetPointerDown}
+          onPointerMove={handleSheetPointerMove}
+          onPointerUp={handleSheetPointerEnd}
+          onPointerCancel={handleSheetPointerEnd}
+          style={{ touchAction: 'none' }}
+          className="select-none cursor-grab active:cursor-grabbing"
+        >
+          {/* Grab handle */}
+          <div className="mx-auto mt-3 h-1 w-10 rounded-full bg-[var(--m3-outline-variant)]" />
 
-        {/* Header */}
-        <div className="flex items-center justify-between px-4 sm:px-6 pt-4 pb-3 sm:pt-6">
-          <div>
-            <h2 id="settings-dialog-title" className="text-xl font-semibold tracking-tight">
-              Reader Settings
-            </h2>
-            <p className="text-xs text-[var(--m3-on-surface-variant)]">
-              Customize fonts, colors, page layout, and animation behavior
-            </p>
+          {/* Header */}
+          <div className="flex items-center justify-between px-4 sm:px-6 pt-3 pb-3 sm:pt-4">
+            <div>
+              <h2 id="settings-dialog-title" className="text-xl font-semibold tracking-tight">
+                Reader Settings
+              </h2>
+              <p className="text-xs text-[var(--m3-on-surface-variant)]">
+                Customize fonts, colors, page layout, and animation behavior
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close settings"
+              className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-[var(--m3-on-surface-variant)] hover:bg-[var(--m3-surface-high)] hover:text-[var(--m3-on-surface)]"
+            >
+              <X className="h-5 w-5" aria-hidden="true" />
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close settings"
-            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-[var(--m3-on-surface-variant)] hover:bg-[var(--m3-surface-high)] hover:text-[var(--m3-on-surface)]"
-          >
-            <X className="h-5 w-5" aria-hidden="true" />
-          </button>
         </div>
 
         {/* Material 3 Segmented Section Tabs */}

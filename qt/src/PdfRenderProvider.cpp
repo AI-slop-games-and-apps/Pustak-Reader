@@ -5,6 +5,8 @@
 #include <QUrl>
 #include <QtGlobal>
 
+#include <algorithm>
+
 #if defined(Q_OS_ANDROID)
 #include <QJniEnvironment>
 #include <QJniObject>
@@ -51,6 +53,45 @@ Poppler::Document *ensurePopplerDocumentLocked(const QString &filePath) {
     return doc.get();
 }
 #endif
+
+void applyDarkModeInvert(QImage &img, float invertAmount) {
+    if (img.isNull() || invertAmount <= 0.0f) return;
+    const float amt = std::clamp(invertAmount, 0.0f, 1.0f);
+    const float keep = 1.0f - amt;
+
+    if (img.format() != QImage::Format_ARGB32 && img.format() != QImage::Format_RGB32) {
+        img = img.convertToFormat(QImage::Format_ARGB32);
+    }
+
+    const int width = img.width();
+    const int height = img.height();
+    for (int y = 0; y < height; ++y) {
+        QRgb *line = reinterpret_cast<QRgb *>(img.scanLine(y));
+        for (int x = 0; x < width; ++x) {
+            const QRgb px = line[x];
+            const int a = qAlpha(px);
+            const float rn = static_cast<float>(qRed(px)) / 255.0f;
+            const float gn = static_cast<float>(qGreen(px)) / 255.0f;
+            const float bn = static_cast<float>(qBlue(px)) / 255.0f;
+
+            const float r1 = rn * keep + (1.0f - rn) * amt;
+            const float g1 = gn * keep + (1.0f - gn) * amt;
+            const float b1 = bn * keep + (1.0f - bn) * amt;
+
+            // W3C SVG/CSS feColorMatrix hueRotate(180deg): cos = -1, sin = 0
+            const float r2 = std::clamp(-0.574f * r1 + 1.430f * g1 + 0.144f * b1, 0.0f, 1.0f);
+            const float g2 = std::clamp(0.426f * r1 + 0.430f * g1 + 0.144f * b1, 0.0f, 1.0f);
+            const float b2 = std::clamp(0.426f * r1 + 1.430f * g1 - 0.856f * b1, 0.0f, 1.0f);
+
+            line[x] = qRgba(
+                qRound(r2 * 255.0f),
+                qRound(g2 * 255.0f),
+                qRound(b2 * 255.0f),
+                a
+            );
+        }
+    }
+}
 
 }  // namespace
 
@@ -157,7 +198,10 @@ QImage PdfRenderProvider::renderPage(const QString &filePath, int pageIndex, int
 }
 
 QImage PdfRenderProvider::requestImage(const QString &id, QSize *size, const QSize &requestedSize) {
-    // Expected id format: "<pageIndex>/<targetWidth>/<percentEncodedFilePath>"
+    // Expected id formats:
+    //   "<pageIndex>/<targetWidth>/<percentEncodedFilePath>"
+    //   "<pageIndex>/<targetWidth>/dark/<percentEncodedFilePath>"
+    //   "<pageIndex>/<targetWidth>/oled/<percentEncodedFilePath>"
     const int firstSlash = id.indexOf(QLatin1Char('/'));
     if (firstSlash <= 0) return {};
     const int secondSlash = id.indexOf(QLatin1Char('/'), firstSlash + 1);
@@ -172,10 +216,22 @@ QImage PdfRenderProvider::requestImage(const QString &id, QSize *size, const QSi
         targetWidth = requestedSize.width() > 0 ? requestedSize.width() : 1080;
     }
 
-    const QString encodedPath = id.mid(secondSlash + 1);
+    QString encodedPath = id.mid(secondSlash + 1);
+    float invertAmount = 0.0f;
+    if (encodedPath.startsWith(QLatin1String("oled/"))) {
+        invertAmount = 1.0f;
+        encodedPath = encodedPath.mid(5);
+    } else if (encodedPath.startsWith(QLatin1String("dark/"))) {
+        invertAmount = 0.91f;
+        encodedPath = encodedPath.mid(5);
+    }
+
     const QString filePath = QUrl::fromPercentEncoding(encodedPath.toUtf8());
 
     QImage img = renderPage(filePath, pageIndex, targetWidth);
+    if (invertAmount > 0.0f && !img.isNull()) {
+        applyDarkModeInvert(img, invertAmount);
+    }
     if (size) {
         *size = img.size();
     }

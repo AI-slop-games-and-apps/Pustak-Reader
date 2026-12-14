@@ -1,3 +1,5 @@
+import type { PaperTheme } from '../types/ebook';
+
 export const PDF_MIN_ZOOM = 0.75;
 export const PDF_MAX_ZOOM = 3.0;
 
@@ -6,6 +8,13 @@ export interface PdfViewportState {
   panX: number; // Normalized offset relative to viewport width (0 = centered)
   panY: number; // Normalized offset relative to viewport height (0 = centered)
   locked: boolean;
+}
+
+export interface PdfDarkModePresentation {
+  inverted: boolean;
+  cssFilter: string;
+  backdropColor: string;
+  invertAmount: number;
 }
 
 /**
@@ -82,4 +91,79 @@ export function resolvePageChangePdfViewport(
     return { zoom: safeZoom, panX: clamped.panX, panY: clamped.panY };
   }
   return { zoom: safeZoom, panX: 0, panY: 0 };
+}
+
+/**
+ * Resolves dark-mode inversion styling for rendered PDF pages.
+ * Uses invert() + hue-rotate(180deg) so white paper becomes comfortable dark slate
+ * (or true black in OLED Black) and dark ink becomes crisp light text while keeping
+ * photos, charts, and colored highlights close to their original hue.
+ */
+export function resolvePdfDarkModePresentation(
+  effectiveDarkMode: boolean,
+  paperTheme: PaperTheme
+): PdfDarkModePresentation {
+  if (!effectiveDarkMode) {
+    return {
+      inverted: false,
+      cssFilter: 'none',
+      backdropColor: '#ffffff',
+      invertAmount: 0,
+    };
+  }
+
+  if (paperTheme === 'oled-black') {
+    return {
+      inverted: true,
+      cssFilter: 'invert(1) hue-rotate(180deg)',
+      backdropColor: '#000000',
+      invertAmount: 1,
+    };
+  }
+
+  return {
+    inverted: true,
+    cssFilter: 'invert(0.91) hue-rotate(180deg)',
+    backdropColor: '#171717',
+    invertAmount: 0.91,
+  };
+}
+
+/**
+ * Applies W3C invert(amount) + hue-rotate(180deg) to an sRGB pixel (0-255).
+ * Mirrors the exact per-pixel transform used in Qt's PdfRenderProvider.
+ */
+export function invertRgbPreservingHue(
+  r: number,
+  g: number,
+  b: number,
+  invertAmount: number
+): { r: number; g: number; b: number } {
+  const amt = Math.max(0, Math.min(1, invertAmount));
+  if (amt <= 0) {
+    return {
+      r: Math.round(Math.max(0, Math.min(255, r))),
+      g: Math.round(Math.max(0, Math.min(255, g))),
+      b: Math.round(Math.max(0, Math.min(255, b))),
+    };
+  }
+
+  const rn = Math.max(0, Math.min(1, r / 255));
+  const gn = Math.max(0, Math.min(1, g / 255));
+  const bn = Math.max(0, Math.min(1, b / 255));
+
+  const r1 = rn * (1 - amt) + (1 - rn) * amt;
+  const g1 = gn * (1 - amt) + (1 - gn) * amt;
+  const b1 = bn * (1 - amt) + (1 - bn) * amt;
+
+  // W3C SVG/CSS feColorMatrix hueRotate(180deg): cos = -1, sin = 0
+  const r2 = -0.574 * r1 + 1.430 * g1 + 0.144 * b1;
+  const g2 = 0.426 * r1 + 0.430 * g1 + 0.144 * b1;
+  const b2 = 0.426 * r1 + 1.430 * g1 - 0.856 * b1;
+
+  return {
+    r: Math.round(Math.max(0, Math.min(1, r2)) * 255),
+    g: Math.round(Math.max(0, Math.min(1, g2)) * 255),
+    b: Math.round(Math.max(0, Math.min(1, b2)) * 255),
+  };
 }

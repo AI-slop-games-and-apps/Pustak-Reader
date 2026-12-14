@@ -4,7 +4,9 @@ import {
   clampPdfZoom,
   computePinchFocalPan,
   computePinchZoom,
+  resolvePdfDarkModePresentation,
 } from '../lib/pdfViewport';
+import type { PaperTheme } from '../types/ebook';
 
 interface DirectPdfViewportProps {
   src: string;
@@ -13,6 +15,8 @@ interface DirectPdfViewportProps {
   panX: number;
   panY: number;
   locked: boolean;
+  darkMode?: boolean;
+  paperTheme?: PaperTheme;
   onViewportChange: (nextZoom: number, nextPanX: number, nextPanY: number) => void;
 }
 
@@ -36,8 +40,11 @@ export function DirectPdfViewport({
   panX,
   panY,
   locked,
+  darkMode = false,
+  paperTheme = 'alabaster',
   onViewportChange,
 }: DirectPdfViewportProps) {
+  const pdfPresentation = resolvePdfDarkModePresentation(darkMode, paperTheme);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const pointersRef = useRef<Map<number, PointerPoint>>(new Map());
   const gestureRef = useRef<{
@@ -220,6 +227,7 @@ export function DirectPdfViewport({
       ref={containerRef}
       data-testid="direct-pdf-viewport"
       data-locked={String(locked)}
+      data-pdf-dark-mode={String(pdfPresentation.inverted)}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={endPointer}
@@ -228,8 +236,11 @@ export function DirectPdfViewport({
       style={{
         touchAction: locked ? 'pan-y' : 'none',
         contain: 'paint',
+        backgroundColor: pdfPresentation.backdropColor,
       }}
-      className={`relative isolate flex h-full min-h-0 w-full flex-1 items-center justify-center overflow-hidden rounded-xl border border-black/10 bg-white select-none ${
+      className={`relative isolate flex h-full min-h-0 w-full flex-1 items-center justify-center overflow-hidden rounded-xl border select-none transition-colors duration-200 ${
+        pdfPresentation.inverted ? 'border-white/10' : 'border-black/10'
+      } ${
         locked ? 'cursor-default' : isDragging ? 'cursor-grabbing' : 'cursor-grab'
       }`}
     >
@@ -240,12 +251,15 @@ export function DirectPdfViewport({
         style={{
           transform: `translate3d(${panX * 100}%, ${panY * 100}%, 0) scale(${zoom})`,
           transformOrigin: 'center center',
+          filter: pdfPresentation.cssFilter,
         }}
-        className="max-h-full max-w-full object-contain pointer-events-none will-change-transform"
+        className="max-h-full max-w-full object-contain pointer-events-none will-change-transform transition-[filter] duration-200"
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 rounded-xl ring-1 ring-inset ring-black/10"
+        className={`pointer-events-none absolute inset-0 rounded-xl ring-1 ring-inset ${
+          pdfPresentation.inverted ? 'ring-white/10' : 'ring-black/10'
+        }`}
       />
     </div>
   );
