@@ -2964,14 +2964,14 @@ export function BookReaderView({
                 }}
                 aria-expanded={showZoomPopover}
                 aria-label={`Adjust page zoom (${zoomPercent}%)`}
-                className={`inline-flex h-[36px] sm:h-auto sm:min-h-[44px] items-center justify-center gap-1 sm:gap-2 rounded-full px-2 sm:px-4 text-[11px] sm:text-sm font-medium transition-colors whitespace-nowrap ${
+                className={`inline-flex h-[36px] w-[36px] sm:h-auto sm:w-auto sm:min-h-[44px] items-center justify-center gap-1 sm:gap-2 rounded-full sm:px-4 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap ${
                   showZoomPopover || Math.abs(zoomFactor - 1) > 0.01
                     ? 'bg-[var(--m3-secondary-container)] text-[var(--m3-on-secondary-container)] font-semibold'
                     : 'bg-[var(--m3-surface-container)] text-[var(--m3-on-surface)] hover:bg-[var(--m3-surface-high)]'
                 }`}
               >
                 <ZoomIn className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span className="tabular-nums">{zoomPercent}%</span>
+                <span className="hidden sm:inline tabular-nums">{zoomPercent}%</span>
               </button>
 
               {showZoomPopover && (
@@ -3071,7 +3071,7 @@ export function BookReaderView({
                     ? 'Position locked for all pages (click to unlock)'
                     : 'Lock current zoom & page position for all pages'
                 }
-                className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-full px-3 sm:px-4 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap ${
+                className={`inline-flex h-[36px] w-[36px] sm:h-auto sm:w-auto sm:min-h-[44px] sm:min-w-[44px] items-center justify-center gap-1.5 rounded-full sm:px-4 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap ${
                   pdfPositionLocked
                     ? 'bg-[var(--m3-primary-container)] text-[var(--m3-on-primary-container)] ring-1 ring-[var(--m3-primary)] font-semibold'
                     : 'bg-[var(--m3-surface-container)] text-[var(--m3-on-surface)] hover:bg-[var(--m3-surface-high)]'

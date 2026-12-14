@@ -3759,17 +3759,19 @@ Item {
             }
 
             RowLayout {
+                id: bottomBarRow
+                readonly property bool compactBar: readerRoot.width < 460
                 anchors.fill: parent
-                anchors.leftMargin: 10
-                anchors.rightMargin: 10
-                spacing: 6
+                anchors.leftMargin: compactBar ? 8 : 10
+                anchors.rightMargin: compactBar ? 8 : 10
+                spacing: compactBar ? 4 : 6
 
                 Rectangle {
                     id: hlBtn
                     readonly property bool hlActive: readerRoot.highlightMode || highlightColorPopup.visible
-                    implicitWidth: hlRow.implicitWidth + 18
-                    implicitHeight: 40
-                    radius: 20
+                    implicitWidth: Math.max(bottomBarRow.compactBar ? 36 : 40, hlRow.implicitWidth + (bottomBarRow.compactBar ? 14 : 18))
+                    implicitHeight: bottomBarRow.compactBar ? 36 : 40
+                    radius: implicitHeight / 2
                     color: hlActive ? readerRoot.theme.primaryContainer : readerRoot.theme.surfaceLow
                     border.width: hlActive ? 1 : 0
                     border.color: readerRoot.theme.primary
@@ -3785,7 +3787,7 @@ Item {
                             anchors.verticalCenter: parent.verticalCenter
                         }
                         Text {
-                            visible: readerRoot.width >= 480
+                            visible: readerRoot.width >= 560
                             text: qsTr("Highlight")
                             color: hlBtn.hlActive ? readerRoot.theme.onPrimaryContainer : readerRoot.theme.onSurface
                             font.pixelSize: 12
@@ -3817,16 +3819,16 @@ Item {
                 }
 
                 Rectangle {
-                    implicitWidth: noteRow.implicitWidth + 18
-                    implicitHeight: 40
-                    radius: 20
+                    implicitWidth: Math.max(bottomBarRow.compactBar ? 36 : 40, noteRow.implicitWidth + (bottomBarRow.compactBar ? 14 : 18))
+                    implicitHeight: bottomBarRow.compactBar ? 36 : 40
+                    radius: implicitHeight / 2
                     color: readerRoot.theme.surfaceLow
                     Row {
                         id: noteRow
                         anchors.centerIn: parent
                         spacing: 6
                         M3Icon { name: "note"; iconColor: readerRoot.theme.onSurface; width: 16; height: 16; anchors.verticalCenter: parent.verticalCenter }
-                        Text { visible: readerRoot.width >= 480; text: qsTr("Note"); color: readerRoot.theme.onSurface; font.pixelSize: 12; font.weight: Font.Medium; anchors.verticalCenter: parent.verticalCenter }
+                        Text { visible: readerRoot.width >= 560; text: qsTr("Note"); color: readerRoot.theme.onSurface; font.pixelSize: 12; font.weight: Font.Medium; anchors.verticalCenter: parent.verticalCenter }
                     }
                     MouseArea {
                         anchors.fill: parent
@@ -3841,9 +3843,9 @@ Item {
                 }
 
                 Rectangle {
-                    implicitWidth: 40
-                    implicitHeight: 40
-                    radius: 20
+                    implicitWidth: bottomBarRow.compactBar ? 36 : 40
+                    implicitHeight: bottomBarRow.compactBar ? 36 : 40
+                    radius: implicitHeight / 2
                     color: brightnessPopup.visible ? readerRoot.theme.secondaryContainer : readerRoot.theme.surfaceLow
                     M3Icon {
                         anchors.centerIn: parent
@@ -3862,13 +3864,13 @@ Item {
                     }
                 }
 
-                // Zoom Button (Bottom Bar)
+                // Zoom Button (Bottom Bar — icon-only on phones to prevent toolbar overflow)
                 Rectangle {
                     id: zoomBtn
                     readonly property bool zoomActive: zoomPopup.visible || Math.abs(readerRoot.effectivePdfZoom - 1.0) > 0.01
-                    implicitWidth: zoomRow.implicitWidth + 18
-                    implicitHeight: 40
-                    radius: 20
+                    implicitWidth: zoomPctText.visible ? (zoomRow.implicitWidth + 18) : (bottomBarRow.compactBar ? 36 : 40)
+                    implicitHeight: bottomBarRow.compactBar ? 36 : 40
+                    radius: implicitHeight / 2
                     color: zoomActive ? readerRoot.theme.secondaryContainer : readerRoot.theme.surfaceLow
                     Row {
                         id: zoomRow
@@ -3882,7 +3884,8 @@ Item {
                             anchors.verticalCenter: parent.verticalCenter
                         }
                         Text {
-                            visible: readerRoot.width >= 360
+                            id: zoomPctText
+                            visible: readerRoot.width >= 560
                             text: Math.round(readerRoot.effectivePdfZoom * 100) + "%"
                             color: zoomBtn.zoomActive ? readerRoot.theme.onSecondaryContainer : readerRoot.theme.onSurface
                             font.pixelSize: 12
@@ -3905,9 +3908,9 @@ Item {
                 Rectangle {
                     id: pdfLockBtn
                     visible: readerRoot.useDirectPdf
-                    implicitWidth: pdfLockRow.implicitWidth + 18
-                    implicitHeight: 40
-                    radius: 20
+                    implicitWidth: pdfLockText.visible ? (pdfLockRow.implicitWidth + 18) : (bottomBarRow.compactBar ? 36 : 40)
+                    implicitHeight: bottomBarRow.compactBar ? 36 : 40
+                    radius: implicitHeight / 2
                     color: readerRoot.pdfPositionLocked ? readerRoot.theme.primaryContainer : readerRoot.theme.surfaceLow
                     border.width: readerRoot.pdfPositionLocked ? 1 : 0
                     border.color: readerRoot.theme.primary
@@ -3924,7 +3927,8 @@ Item {
                             anchors.verticalCenter: parent.verticalCenter
                         }
                         Text {
-                            visible: readerRoot.width >= 440
+                            id: pdfLockText
+                            visible: readerRoot.width >= 560
                             text: readerRoot.pdfPositionLocked ? qsTr("Locked") : qsTr("Lock")
                             color: readerRoot.pdfPositionLocked ? readerRoot.theme.onPrimaryContainer : readerRoot.theme.onSurface
                             font.pixelSize: 12
@@ -3944,9 +3948,9 @@ Item {
                 Rectangle {
                     id: ttsBtn
                     readonly property bool ttsOn: readerRoot.ttsBarVisible || ttsSetupPopup.visible || ttsManager.active
-                    implicitWidth: ttsBtnRow.implicitWidth + 18
-                    implicitHeight: 40
-                    radius: 20
+                    implicitWidth: ttsBtnText.visible ? (ttsBtnRow.implicitWidth + 18) : (bottomBarRow.compactBar ? 36 : 40)
+                    implicitHeight: bottomBarRow.compactBar ? 36 : 40
+                    radius: implicitHeight / 2
                     color: ttsOn ? readerRoot.theme.primary : readerRoot.theme.surfaceLow
 
                     Row {
@@ -3961,6 +3965,7 @@ Item {
                             anchors.verticalCenter: parent.verticalCenter
                         }
                         Text {
+                            id: ttsBtnText
                             visible: readerRoot.width >= 760
                             text: qsTr("Read Aloud")
                             color: ttsBtn.ttsOn ? readerRoot.theme.onPrimary : readerRoot.theme.onSurface
@@ -3995,9 +4000,9 @@ Item {
                 Item { Layout.fillWidth: true }
 
                 Rectangle {
-                    implicitWidth: 42
-                    implicitHeight: 40
-                    radius: 20
+                    implicitWidth: bottomBarRow.compactBar ? 38 : 42
+                    implicitHeight: bottomBarRow.compactBar ? 36 : 40
+                    radius: implicitHeight / 2
                     color: readerRoot.theme.surfaceLow
                     opacity: readerRoot.currentPage > 0 ? 1.0 : 0.4
                     M3Icon { anchors.centerIn: parent; name: "chevronLeft"; iconColor: readerRoot.theme.onSurface; width: 18; height: 18 }
@@ -4023,9 +4028,9 @@ Item {
                 }
 
                 Rectangle {
-                    implicitWidth: 42
-                    implicitHeight: 40
-                    radius: 20
+                    implicitWidth: bottomBarRow.compactBar ? 38 : 42
+                    implicitHeight: bottomBarRow.compactBar ? 36 : 40
+                    radius: implicitHeight / 2
                     color: readerRoot.theme.primary
                     opacity: (readerRoot.currentPage + (readerRoot.twoPageMode ? 2 : 1)) < readerRoot.totalPageCount ? 1.0 : 0.45
                     M3Icon { anchors.centerIn: parent; name: "chevronRight"; iconColor: readerRoot.theme.onPrimary; width: 18; height: 18 }
