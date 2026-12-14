@@ -1,16 +1,31 @@
-import { useEffect, useState } from 'react';
-import { Check, ShieldCheck, Upload, Volume2, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import {
+  Check,
+  CheckCircle2,
+  Download,
+  ShieldCheck,
+  Trash2,
+  Upload,
+  Volume2,
+  X,
+} from 'lucide-react';
+import {
+  downloadOfflineNeuralModel,
   importLocalNeuralModelFile,
   listSavedNeuralPacks,
   listSystemOfflineVoices,
+  removeLocalNeuralModelFile,
   type LocalNeuralPackMeta,
   type LocalVoiceItem,
+  type ModelDownloadProgress,
 } from '../lib/offlineTtsEngine';
+import { formatFileSize } from '../lib/readerRules';
 import {
   clampTtsRate,
   formatTtsRate,
   getTtsEngineOption,
+  getTtsVoicePreset,
+  resolveOfflineModelAvailability,
   TTS_ENGINE_OPTIONS,
   TTS_MAX_RATE,
   TTS_MIN_RATE,
@@ -38,16 +53,27 @@ export function TtsSetupModal({
   const [systemVoices, setSystemVoices] = useState<LocalVoiceItem[]>([]);
   const [savedPacks, setSavedPacks] = useState<LocalNeuralPackMeta[]>([]);
   const [importNote, setImportNote] = useState<string | null>(null);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
+  const [isDownloading, setIsDownloading] = useState(false);
+  const [downloadProgress, setDownloadProgress] = useState<ModelDownloadProgress | null>(null);
+  const downloadAbortRef = useRef<AbortController | null>(null);
   const [shouldRender, setShouldRender] = useState(isOpen);
   const [isVisible, setIsVisible] = useState(false);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      downloadAbortRef.current?.abort();
+      downloadAbortRef.current = null;
+      setIsDownloading(false);
+      setDownloadProgress(null);
+      return;
+    }
     setSelectedEngine(settings.ttsEngine || 'system');
     setSelectedVoiceId(settings.ttsVoiceId || '');
     setSelectedRate(clampTtsRate(settings.ttsRate));
     setSavedPacks(listSavedNeuralPacks());
     setImportNote(null);
+    setDownloadError(null);
 
     const refreshVoices = () => setSystemVoices(listSystemOfflineVoices());
     refreshVoices();
@@ -99,30 +125,94 @@ export function TtsSetupModal({
         ? selectedVoiceId
         : activeEngineMeta.defaultVoiceId;
 
+  const activePreset = getTtsVoicePreset(selectedEngine, effectiveVoiceId);
+  const modelAvailability = resolveOfflineModelAvailability(
+    selectedEngine,
+    effectiveVoiceId,
+    savedPacks
+  );
+
   const matchingPack =
     selectedEngine === 'system'
       ? null
       : savedPacks.find(
-          (p) => p.engine === selectedEngine && p.voiceId === effectiveVoiceId
+          (p) =>
+            p.engine === selectedEngine &&
+            (p.voiceId === effectiveVoiceId ||
+              (selectedEngine === 'kokoro' &&
+                activePreset &&
+                p.fileName === activePreset.fileName))
         ) ?? null;
 
+  const handleCancelDownload = () => {
+    downloadAbortRef.current?.abort();
+    downloadAbortRef.current = null;
+    setIsDownloading(false);
+    setDownloadProgress(null);
+  };
+
   const handleEngineSelect = (engineId: TtsEngineId) => {
+    handleCancelDownload();
     setSelectedEngine(engineId);
     const meta = getTtsEngineOption(engineId);
     setSelectedVoiceId(meta.defaultVoiceId);
     setImportNote(null);
+    setDownloadError(null);
+  };
+
+  const handleDownloadModel = async () => {
+    if (selectedEngine === 'system' || isDownloading) return;
+    setDownloadError(null);
+    setImportNote(null);
+    const controller = new AbortController();
+    downloadAbortRef.current = controller;
+    setIsDownloading(true);
+    setDownloadProgress({ loadedBytes: 0, totalBytes: 0, ratio: 0.03 });
+    try {
+      const meta = await downloadOfflineNeuralModel(
+        selectedEngine,
+        effectiveVoiceId,
+        (prog) => setDownloadProgress(prog),
+        controller.signal
+      );
+      setSavedPacks(listSavedNeuralPacks());
+      setImportNote(`Downloaded ${meta.fileName} (${formatFileSize(meta.sizeBytes)}) — ready offline.`);
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        setImportNote('Model download cancelled.');
+      } else {
+        setDownloadError(
+          err instanceof Error
+            ? err.message
+            : 'Could not download model. Check your connection or load a local .onnx file.'
+        );
+      }
+    } finally {
+      downloadAbortRef.current = null;
+      setIsDownloading(false);
+      setDownloadProgress(null);
+    }
   };
 
   const handleImportOnnx = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file || selectedEngine === 'system') return;
+    setDownloadError(null);
     const meta = await importLocalNeuralModelFile(selectedEngine, effectiveVoiceId, file);
     setSavedPacks(listSavedNeuralPacks());
     setImportNote(`Saved local offline model: ${meta.fileName}`);
   };
 
+  const handleRemovePack = async () => {
+    if (!matchingPack) return;
+    await removeLocalNeuralModelFile(matchingPack.engine, matchingPack.voiceId);
+    setSavedPacks(listSavedNeuralPacks());
+    setImportNote(`Removed ${matchingPack.fileName}`);
+  };
+
   const handleConfirm = () => {
+    handleCancelDownload();
     onCompleteSetup({
       ttsConfigured: true,
       ttsEngine: selectedEngine,
@@ -284,24 +374,109 @@ export function TtsSetupModal({
               )}
             </select>
 
-            {selectedEngine !== 'system' && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[var(--m3-surface-container)] px-3 py-2 text-xs text-[var(--m3-on-surface-variant)]">
-                <span>
-                  {matchingPack
-                    ? `Offline model loaded: ${matchingPack.fileName}`
-                    : 'Optional: load a local .onnx voice pack from your device (uses local OS voice fallback until loaded).'}
-                </span>
-                <label className="inline-flex min-h-[34px] cursor-pointer items-center gap-1.5 rounded-full bg-[var(--m3-surface)] px-3 text-xs font-semibold text-[var(--m3-primary)] border border-[var(--m3-outline-variant)] hover:bg-[var(--m3-surface-high)]">
-                  <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                  Load .onnx
-                  <input
-                    type="file"
-                    accept=".onnx,.bin,.json"
-                    onChange={(e) => void handleImportOnnx(e)}
-                    className="sr-only"
-                  />
-                </label>
+            {selectedEngine !== 'system' && activePreset && (
+              <div
+                data-testid="tts-setup-model-download-card"
+                className="rounded-2xl border border-[var(--m3-outline-variant)]/80 bg-[var(--m3-surface-container)] p-3 space-y-2.5"
+              >
+                {modelAvailability === 'installed' && matchingPack ? (
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-2 text-xs">
+                      <CheckCircle2
+                        className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400"
+                        aria-hidden="true"
+                      />
+                      <div className="min-w-0">
+                        <p className="font-semibold text-[var(--m3-on-surface)]">
+                          Downloaded · Ready offline
+                        </p>
+                        <p className="truncate text-[11px] text-[var(--m3-on-surface-variant)]">
+                          {matchingPack.fileName} ({formatFileSize(matchingPack.sizeBytes)})
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void handleRemovePack()}
+                      aria-label={`Remove downloaded model ${matchingPack.fileName}`}
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--m3-surface)] text-[var(--m3-on-surface-variant)] hover:bg-red-500/15 hover:text-red-600 dark:hover:text-red-400"
+                    >
+                      <Trash2 className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  </div>
+                ) : isDownloading ? (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-semibold text-[var(--m3-on-surface)]">
+                        Downloading {activePreset.fileName}…{' '}
+                        {Math.round((downloadProgress?.ratio ?? 0) * 100)}%
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleCancelDownload}
+                        className="rounded-full px-2.5 py-1 text-[11px] font-semibold text-[var(--m3-on-surface-variant)] hover:bg-[var(--m3-surface-high)]"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                    <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--m3-surface-highest)]">
+                      <div
+                        className="h-full rounded-full bg-[var(--m3-primary)] transition-[width] duration-150"
+                        style={{
+                          width: `${Math.max(4, Math.round((downloadProgress?.ratio ?? 0) * 100))}%`,
+                        }}
+                      />
+                    </div>
+                    <p className="text-[11px] text-[var(--m3-on-surface-variant)] tabular-nums">
+                      {downloadProgress && downloadProgress.loadedBytes > 0
+                        ? `${formatFileSize(downloadProgress.loadedBytes)}${
+                            downloadProgress.totalBytes > 0
+                              ? ` / ${formatFileSize(downloadProgress.totalBytes)}`
+                              : ''
+                          }`
+                        : `Connecting to open-source model mirror (${activePreset.approxSizeLabel})…`}
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    <div className="text-xs">
+                      <p className="font-semibold text-[var(--m3-on-surface)]">
+                        Model not downloaded ({activePreset.approxSizeLabel})
+                      </p>
+                      <p className="mt-0.5 text-[11px] leading-relaxed text-[var(--m3-on-surface-variant)]">
+                        One-time download to your device. Once saved, Read Aloud runs 100% offline.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        data-testid="tts-setup-download-model-btn"
+                        onClick={() => void handleDownloadModel()}
+                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-[var(--m3-primary)] px-4 text-xs font-semibold text-[var(--m3-on-primary)] shadow-xs hover:opacity-95"
+                      >
+                        <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        Download Model ({activePreset.approxSizeLabel})
+                      </button>
+                      <label className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-full border border-[var(--m3-outline-variant)] bg-[var(--m3-surface)] px-3 text-xs font-semibold text-[var(--m3-on-surface)] hover:bg-[var(--m3-surface-high)]">
+                        <Upload className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        Load .onnx
+                        <input
+                          type="file"
+                          accept=".onnx,.bin,.json"
+                          onChange={(e) => void handleImportOnnx(e)}
+                          className="sr-only"
+                        />
+                      </label>
+                    </div>
+                  </div>
+                )}
               </div>
+            )}
+
+            {downloadError && (
+              <p className="text-xs font-medium text-red-600 dark:text-red-400">
+                {downloadError}
+              </p>
             )}
 
             {importNote && (

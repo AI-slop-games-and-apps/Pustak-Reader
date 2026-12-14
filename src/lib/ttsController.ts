@@ -10,6 +10,10 @@ export interface TtsVoicePreset {
   name: string;
   language: string;
   detail: string;
+  fileName: string;
+  approxSizeLabel: string;
+  downloadUrl: string;
+  configUrl?: string;
 }
 
 export interface TtsEngineOption {
@@ -49,25 +53,49 @@ export const TTS_ENGINE_OPTIONS: readonly TtsEngineOption[] = [
         id: 'piper:en_US-lessac-medium',
         name: 'Lessac (US English · Medium)',
         language: 'en-US',
-        detail: '~60 MB ONNX · Balanced warmth & clarity',
+        detail: '~63 MB ONNX · Balanced warmth & clarity',
+        fileName: 'en_US-lessac-medium.onnx',
+        approxSizeLabel: '~63 MB',
+        downloadUrl:
+          'https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx',
+        configUrl:
+          'https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx.json',
       },
       {
         id: 'piper:en_US-amy-medium',
         name: 'Amy (US English · Medium)',
         language: 'en-US',
-        detail: '~60 MB ONNX · Crisp narration tone',
+        detail: '~63 MB ONNX · Crisp narration tone',
+        fileName: 'en_US-amy-medium.onnx',
+        approxSizeLabel: '~63 MB',
+        downloadUrl:
+          'https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/amy/medium/en_US-amy-medium.onnx',
+        configUrl:
+          'https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/amy/medium/en_US-amy-medium.onnx.json',
       },
       {
         id: 'piper:en_GB-alan-medium',
         name: 'Alan (UK English · Medium)',
         language: 'en-GB',
-        detail: '~60 MB ONNX · Calm British editorial voice',
+        detail: '~63 MB ONNX · Calm British editorial voice',
+        fileName: 'en_GB-alan-medium.onnx',
+        approxSizeLabel: '~63 MB',
+        downloadUrl:
+          'https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_GB/alan/medium/en_GB-alan-medium.onnx',
+        configUrl:
+          'https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_GB/alan/medium/en_GB-alan-medium.onnx.json',
       },
       {
         id: 'piper:hi_IN-rohan-medium',
         name: 'Rohan (Hindi · Medium)',
         language: 'hi-IN',
-        detail: '~60 MB ONNX · Natural Devanagari pronunciation',
+        detail: '~63 MB ONNX · Natural Devanagari pronunciation',
+        fileName: 'hi_IN-rohan-medium.onnx',
+        approxSizeLabel: '~63 MB',
+        downloadUrl:
+          'https://huggingface.co/rhasspy/piper-voices/resolve/main/hi/hi_IN/rohan/medium/hi_IN-rohan-medium.onnx',
+        configUrl:
+          'https://huggingface.co/rhasspy/piper-voices/resolve/main/hi/hi_IN/rohan/medium/hi_IN-rohan-medium.onnx.json',
       },
     ],
   },
@@ -85,25 +113,41 @@ export const TTS_ENGINE_OPTIONS: readonly TtsEngineOption[] = [
         id: 'kokoro:af_heart',
         name: 'Heart (US English · Warm)',
         language: 'en-US',
-        detail: '~82M ONNX · Expressive audiobook narrator',
+        detail: '~92 MB ONNX · Expressive audiobook narrator',
+        fileName: 'kokoro-v1.0-quantized.onnx',
+        approxSizeLabel: '~92 MB',
+        downloadUrl:
+          'https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/onnx/model_quantized.onnx',
       },
       {
         id: 'kokoro:af_bella',
         name: 'Bella (US English · Clear)',
         language: 'en-US',
-        detail: '~82M ONNX · Clear non-fiction cadence',
+        detail: '~92 MB ONNX · Clear non-fiction cadence',
+        fileName: 'kokoro-v1.0-quantized.onnx',
+        approxSizeLabel: '~92 MB',
+        downloadUrl:
+          'https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/onnx/model_quantized.onnx',
       },
       {
         id: 'kokoro:am_michael',
         name: 'Michael (US English · Deep)',
         language: 'en-US',
-        detail: '~82M ONNX · Steady resonant voice',
+        detail: '~92 MB ONNX · Steady resonant voice',
+        fileName: 'kokoro-v1.0-quantized.onnx',
+        approxSizeLabel: '~92 MB',
+        downloadUrl:
+          'https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/onnx/model_quantized.onnx',
       },
       {
         id: 'kokoro:bf_emma',
         name: 'Emma (UK English · Classic)',
         language: 'en-GB',
-        detail: '~82M ONNX · Literary British narration',
+        detail: '~92 MB ONNX · Literary British narration',
+        fileName: 'kokoro-v1.0-quantized.onnx',
+        approxSizeLabel: '~92 MB',
+        downloadUrl:
+          'https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/onnx/model_quantized.onnx',
       },
     ],
   },
@@ -165,6 +209,39 @@ export function getTtsEngineOption(engineId: TtsEngineId): TtsEngineOption {
   return (
     TTS_ENGINE_OPTIONS.find((item) => item.id === engineId) ?? TTS_ENGINE_OPTIONS[0]
   );
+}
+
+export function getTtsVoicePreset(
+  engineId: TtsEngineId,
+  voiceId: string
+): TtsVoicePreset | null {
+  if (engineId === 'system') return null;
+  const engine = getTtsEngineOption(engineId);
+  return (
+    engine.presets.find((preset) => preset.id === voiceId) ?? engine.presets[0] ?? null
+  );
+}
+
+export type OfflineModelAvailability = 'built-in' | 'installed' | 'not-downloaded';
+
+export function resolveOfflineModelAvailability(
+  engineId: TtsEngineId,
+  voiceId: string,
+  installedPacks: ReadonlyArray<{ engine: string; voiceId: string; fileName?: string }>
+): OfflineModelAvailability {
+  if (engineId === 'system') return 'built-in';
+  const preset = getTtsVoicePreset(engineId, voiceId);
+  const targetVoiceId = preset?.id ?? voiceId;
+  const targetFileName = preset?.fileName ?? '';
+  const hasPack = installedPacks.some(
+    (pack) =>
+      pack.engine === engineId &&
+      (pack.voiceId === targetVoiceId ||
+        (engineId === 'kokoro' &&
+          targetFileName.length > 0 &&
+          pack.fileName === targetFileName))
+  );
+  return hasPack ? 'installed' : 'not-downloaded';
 }
 
 const PDF_PLACEHOLDER_PATTERN = /^rendered pdf page\s+\d+$/i;

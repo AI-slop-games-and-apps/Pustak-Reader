@@ -1,5 +1,5 @@
 import type { TtsEngineId } from '../types/ebook';
-import { clampTtsRate, getTtsEngineOption } from './ttsController';
+import { clampTtsRate, getTtsEngineOption, getTtsVoicePreset } from './ttsController';
 
 export interface LocalVoiceItem {
   id: string;
@@ -125,6 +125,131 @@ export async function removeLocalNeuralModelFile(
     (p) => !(p.engine === engine && p.voiceId === voiceId)
   );
   saveNeuralPacksMeta(next);
+}
+
+export interface ModelDownloadProgress {
+  loadedBytes: number;
+  totalBytes: number;
+  ratio: number; // 0..1
+}
+
+/**
+ * Performs a one-time user-initiated download of an open-source Piper or Kokoro
+ * ONNX voice model directly into browser IndexedDB storage. After download completes,
+ * speech synthesis stays 100% offline with zero network usage.
+ */
+export async function downloadOfflineNeuralModel(
+  engine: 'piper' | 'kokoro',
+  voiceId: string,
+  onProgress?: (progress: ModelDownloadProgress) => void,
+  signal?: AbortSignal
+): Promise<LocalNeuralPackMeta> {
+  const preset = getTtsVoicePreset(engine, voiceId);
+  if (!preset) {
+    throw new Error('Unknown offline voice preset.');
+  }
+
+  const response = await fetch(preset.downloadUrl, { signal });
+  if (!response.ok) {
+    throw new Error(`Model download failed (HTTP ${response.status}).`);
+  }
+
+  const contentLengthHeader = response.headers.get('content-length');
+  const totalBytes = contentLengthHeader ? Number(contentLengthHeader) : 0;
+
+  let buffer: ArrayBuffer;
+  if (response.body && typeof response.body.getReader === 'function') {
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let loadedBytes = 0;
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        chunks.push(value);
+        loadedBytes += value.byteLength;
+        onProgress?.({
+          loadedBytes,
+          totalBytes,
+          ratio:
+            totalBytes > 0
+              ? Math.min(0.99, loadedBytes / totalBytes)
+              : Math.min(0.95, loadedBytes / (65 * 1024 * 1024)),
+        });
+      }
+    }
+
+    const merged = new Uint8Array(loadedBytes);
+    let offset = 0;
+    for (const chunk of chunks) {
+      merged.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    buffer = merged.buffer;
+  } else {
+    buffer = await response.arrayBuffer();
+    onProgress?.({
+      loadedBytes: buffer.byteLength,
+      totalBytes: buffer.byteLength,
+      ratio: 0.99,
+    });
+  }
+
+  // Optionally fetch Piper JSON voice config alongside ONNX weights
+  let configBuffer: ArrayBuffer | null = null;
+  if (preset.configUrl) {
+    try {
+      const cfgResp = await fetch(preset.configUrl, { signal });
+      if (cfgResp.ok) {
+        configBuffer = await cfgResp.arrayBuffer();
+      }
+    } catch {
+      // Optional config fetch error should not block primary ONNX save unless aborted
+      if (signal?.aborted) {
+        throw new DOMException('Download cancelled', 'AbortError');
+      }
+    }
+  }
+
+  const db = await openModelsDb();
+  if (db) {
+    await new Promise<void>((resolve) => {
+      try {
+        const tx = db.transaction(IDB_STORE, 'readwrite');
+        tx.objectStore(IDB_STORE).put(buffer, `${engine}:${preset.id}`);
+        if (configBuffer) {
+          tx.objectStore(IDB_STORE).put(configBuffer, `${engine}:${preset.id}:config`);
+        }
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      } catch {
+        resolve();
+      }
+    });
+    db.close();
+  }
+
+  const meta: LocalNeuralPackMeta = {
+    engine,
+    voiceId: preset.id,
+    fileName: preset.fileName,
+    sizeBytes: buffer.byteLength,
+    importedAt: new Date().toISOString(),
+  };
+
+  const existing = listSavedNeuralPacks().filter(
+    (p) => !(p.engine === engine && (p.voiceId === preset.id || (engine === 'kokoro' && p.fileName === preset.fileName)))
+  );
+  saveNeuralPacksMeta([...existing, meta]);
+
+  onProgress?.({
+    loadedBytes: buffer.byteLength,
+    totalBytes: buffer.byteLength,
+    ratio: 1,
+  });
+
+  return meta;
 }
 
 /**

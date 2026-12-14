@@ -4571,6 +4571,207 @@ Item {
                     }
                 }
 
+                // Offline Model Availability & One-Time Download Card (Piper / Kokoro)
+                Rectangle {
+                    id: setupDownloadCard
+                    visible: readerRoot.ttsSetupEngine !== "system"
+                    readonly property string activeVoiceId: readerRoot.ttsSetupEngine === "piper"
+                        ? "piper:en_US-lessac-medium"
+                        : (readerRoot.ttsSetupEngine === "kokoro" ? "kokoro:af_heart" : "")
+                    readonly property bool isInstalled: ttsManager.modelsRevision >= 0 && ttsManager.isModelInstalled(readerRoot.ttsSetupEngine, activeVoiceId)
+                    readonly property bool isDownloadingThis: ttsManager.downloading && ttsManager.downloadingEngine === readerRoot.ttsSetupEngine
+                    width: parent.width
+                    implicitHeight: setupDownloadCol.implicitHeight + 22
+                    radius: 16
+                    color: readerRoot.theme.surfaceContainer
+                    border.width: 1
+                    border.color: readerRoot.theme.outlineVariant
+
+                    Column {
+                        id: setupDownloadCol
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.leftMargin: 12
+                        anchors.rightMargin: 12
+                        spacing: 8
+
+                        // State 1: Already downloaded locally
+                        RowLayout {
+                            visible: setupDownloadCard.isInstalled && !setupDownloadCard.isDownloadingThis
+                            width: parent.width
+                            spacing: 8
+
+                            M3Icon {
+                                name: "check"
+                                iconColor: readerRoot.theme.primary
+                                Layout.preferredWidth: 16
+                                Layout.preferredHeight: 16
+                                width: 16
+                                height: 16
+                            }
+
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                spacing: 2
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: qsTr("Downloaded · Ready offline")
+                                    color: readerRoot.theme.onSurface
+                                    font.pixelSize: 12
+                                    font.weight: Font.DemiBold
+                                    wrapMode: Text.WordWrap
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: ttsManager.modelsRevision >= 0 ? ttsManager.modelFileName(readerRoot.ttsSetupEngine, setupDownloadCard.activeVoiceId) : ""
+                                    color: readerRoot.theme.onSurfaceVariant
+                                    font.pixelSize: 11
+                                    elide: Text.ElideMiddle
+                                }
+                            }
+
+                            Rectangle {
+                                Layout.preferredWidth: 34
+                                Layout.preferredHeight: 34
+                                implicitWidth: 34
+                                implicitHeight: 34
+                                radius: 17
+                                color: readerRoot.theme.surfaceLow
+                                M3Icon { anchors.centerIn: parent; name: "trash"; iconColor: readerRoot.theme.onSurfaceVariant; width: 15; height: 15 }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: ttsManager.deleteDownloadedModel(readerRoot.ttsSetupEngine, setupDownloadCard.activeVoiceId)
+                                }
+                            }
+                        }
+
+                        // State 2: Actively downloading model
+                        Column {
+                            visible: setupDownloadCard.isDownloadingThis
+                            width: parent.width
+                            spacing: 6
+
+                            RowLayout {
+                                width: parent.width
+                                spacing: 8
+                                Text {
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    text: ttsManager.downloadStatus.length > 0 ? ttsManager.downloadStatus : qsTr("Downloading model…")
+                                    color: readerRoot.theme.onSurface
+                                    font.pixelSize: 12
+                                    font.weight: Font.DemiBold
+                                    elide: Text.ElideRight
+                                }
+                                Rectangle {
+                                    Layout.preferredWidth: setupCancelDlTxt.implicitWidth + 16
+                                    Layout.preferredHeight: 28
+                                    implicitWidth: setupCancelDlTxt.implicitWidth + 16
+                                    implicitHeight: 28
+                                    radius: 14
+                                    color: readerRoot.theme.surfaceLow
+                                    Text {
+                                        id: setupCancelDlTxt
+                                        anchors.centerIn: parent
+                                        text: qsTr("Cancel")
+                                        color: readerRoot.theme.onSurfaceVariant
+                                        font.pixelSize: 11
+                                        font.weight: Font.DemiBold
+                                    }
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: ttsManager.cancelModelDownload()
+                                    }
+                                }
+                            }
+
+                            Rectangle {
+                                width: parent.width
+                                height: 7
+                                radius: 3.5
+                                color: readerRoot.theme.surfaceHighest
+                                clip: true
+                                Rectangle {
+                                    height: parent.height
+                                    radius: 3.5
+                                    width: parent.width * Math.max(0.04, Math.min(1.0, ttsManager.downloadProgress))
+                                    color: readerRoot.theme.primary
+                                }
+                            }
+                        }
+
+                        // State 3: Not downloaded yet -> show Download Model button
+                        Column {
+                            visible: !setupDownloadCard.isInstalled && !setupDownloadCard.isDownloadingThis
+                            width: parent.width
+                            spacing: 8
+
+                            Text {
+                                width: parent.width
+                                text: qsTr("Model not downloaded (%1)").arg(ttsManager.modelSizeLabel(readerRoot.ttsSetupEngine, setupDownloadCard.activeVoiceId))
+                                color: readerRoot.theme.onSurface
+                                font.pixelSize: 12
+                                font.weight: Font.DemiBold
+                                wrapMode: Text.WordWrap
+                            }
+
+                            Text {
+                                width: parent.width
+                                text: qsTr("One-time download to your device. Once saved, Read Aloud runs 100% offline.")
+                                color: readerRoot.theme.onSurfaceVariant
+                                font.pixelSize: 11
+                                wrapMode: Text.WordWrap
+                            }
+
+                            Rectangle {
+                                implicitWidth: Math.min(parent.width, setupDlBtnRow.implicitWidth + 28)
+                                implicitHeight: 38
+                                radius: 19
+                                color: readerRoot.theme.primary
+
+                                Row {
+                                    id: setupDlBtnRow
+                                    anchors.centerIn: parent
+                                    spacing: 6
+                                    M3Icon {
+                                        name: "download"
+                                        iconColor: readerRoot.theme.onPrimary
+                                        width: 15
+                                        height: 15
+                                        anchors.verticalCenter: parent.verticalCenter
+                                    }
+                                    Text {
+                                        text: qsTr("Download Model (%1)").arg(ttsManager.modelSizeLabel(readerRoot.ttsSetupEngine, setupDownloadCard.activeVoiceId))
+                                        color: readerRoot.theme.onPrimary
+                                        font.pixelSize: 12
+                                        font.weight: Font.DemiBold
+                                        anchors.verticalCenter: parent.verticalCenter
+                                    }
+                                }
+
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: ttsManager.downloadModel(readerRoot.ttsSetupEngine, setupDownloadCard.activeVoiceId)
+                                }
+                            }
+                        }
+
+                        Text {
+                            visible: ttsManager.downloadError.length > 0 && !setupDownloadCard.isDownloadingThis
+                            width: parent.width
+                            text: ttsManager.downloadError
+                            color: "#dc2626"
+                            font.pixelSize: 11
+                            wrapMode: Text.WordWrap
+                        }
+                    }
+                }
+
                 // Reading Speed Slider (0.75x - 2.0x)
                 Column {
                     width: parent.width

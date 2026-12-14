@@ -300,6 +300,18 @@ Canvas {
             ctx.lineTo(11.1, 14.5)
             ctx.lineTo(15.5, 9.8)
             ctx.stroke()
+        } else if (name === "download") {
+            ctx.beginPath()
+            ctx.moveTo(12.0, 4.0)
+            ctx.lineTo(12.0, 14.5)
+            ctx.moveTo(8.0, 10.8)
+            ctx.lineTo(12.0, 14.8)
+            ctx.lineTo(16.0, 10.8)
+            ctx.moveTo(5.0, 16.5)
+            ctx.lineTo(5.0, 19.0)
+            ctx.lineTo(19.0, 19.0)
+            ctx.lineTo(19.0, 16.5)
+            ctx.stroke()
         }
         ctx.restore()
     }

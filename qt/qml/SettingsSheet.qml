@@ -1381,6 +1381,206 @@ Popup {
                                 }
                             }
                         }
+
+                        // Offline Model Download & Status Card (Piper / Kokoro)
+                        Rectangle {
+                            id: settingsDownloadCard
+                            visible: settingsSheet.settings.ttsEngine !== "system"
+                            readonly property string activeEng: settingsSheet.settings.ttsEngine
+                            readonly property string activeVoice: settingsSheet.settings.ttsVoiceId
+                            readonly property bool isInstalled: ttsManager.modelsRevision >= 0 && ttsManager.isModelInstalled(activeEng, activeVoice)
+                            readonly property bool isDownloadingThis: ttsManager.downloading && ttsManager.downloadingEngine === activeEng
+                            Layout.fillWidth: true
+                            implicitHeight: settingsDownloadCol.implicitHeight + 24
+                            radius: 18
+                            color: settingsSheet.theme.surfaceLow
+                            border.width: 1
+                            border.color: settingsSheet.theme.outlineVariant
+
+                            Column {
+                                id: settingsDownloadCol
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.verticalCenter: parent.verticalCenter
+                                anchors.leftMargin: 12
+                                anchors.rightMargin: 12
+                                spacing: 8
+
+                                // Installed state
+                                RowLayout {
+                                    visible: settingsDownloadCard.isInstalled && !settingsDownloadCard.isDownloadingThis
+                                    width: parent.width
+                                    spacing: 8
+
+                                    M3Icon {
+                                        name: "check"
+                                        iconColor: settingsSheet.theme.primary
+                                        Layout.preferredWidth: 16
+                                        Layout.preferredHeight: 16
+                                        width: 16
+                                        height: 16
+                                    }
+
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
+                                        spacing: 2
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: qsTr("Downloaded · Ready offline")
+                                            color: settingsSheet.theme.onSurface
+                                            font.pixelSize: 12
+                                            font.weight: Font.DemiBold
+                                            wrapMode: Text.WordWrap
+                                        }
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: ttsManager.modelsRevision >= 0 ? ttsManager.modelFileName(settingsDownloadCard.activeEng, settingsDownloadCard.activeVoice) : ""
+                                            color: settingsSheet.theme.onSurfaceVariant
+                                            font.pixelSize: 11
+                                            elide: Text.ElideMiddle
+                                        }
+                                    }
+
+                                    Rectangle {
+                                        Layout.preferredWidth: 36
+                                        Layout.preferredHeight: 36
+                                        implicitWidth: 36
+                                        implicitHeight: 36
+                                        radius: 18
+                                        color: settingsSheet.theme.surfaceContainer
+                                        M3Icon { anchors.centerIn: parent; name: "trash"; iconColor: settingsSheet.theme.onSurfaceVariant; width: 15; height: 15 }
+                                        MouseArea {
+                                            anchors.fill: parent
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: ttsManager.deleteDownloadedModel(settingsDownloadCard.activeEng, settingsDownloadCard.activeVoice)
+                                        }
+                                    }
+                                }
+
+                                // Downloading state
+                                Column {
+                                    visible: settingsDownloadCard.isDownloadingThis
+                                    width: parent.width
+                                    spacing: 6
+
+                                    RowLayout {
+                                        width: parent.width
+                                        spacing: 8
+                                        Text {
+                                            Layout.fillWidth: true
+                                            Layout.minimumWidth: 0
+                                            text: ttsManager.downloadStatus.length > 0 ? ttsManager.downloadStatus : qsTr("Downloading model…")
+                                            color: settingsSheet.theme.onSurface
+                                            font.pixelSize: 12
+                                            font.weight: Font.DemiBold
+                                            elide: Text.ElideRight
+                                        }
+                                        Rectangle {
+                                            Layout.preferredWidth: settingsCancelDlTxt.implicitWidth + 16
+                                            Layout.preferredHeight: 28
+                                            implicitWidth: settingsCancelDlTxt.implicitWidth + 16
+                                            implicitHeight: 28
+                                            radius: 14
+                                            color: settingsSheet.theme.surfaceContainer
+                                            Text {
+                                                id: settingsCancelDlTxt
+                                                anchors.centerIn: parent
+                                                text: qsTr("Cancel")
+                                                color: settingsSheet.theme.onSurfaceVariant
+                                                font.pixelSize: 11
+                                                font.weight: Font.DemiBold
+                                            }
+                                            MouseArea {
+                                                anchors.fill: parent
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: ttsManager.cancelModelDownload()
+                                            }
+                                        }
+                                    }
+
+                                    Rectangle {
+                                        width: parent.width
+                                        height: 7
+                                        radius: 3.5
+                                        color: settingsSheet.theme.surfaceHighest
+                                        clip: true
+                                        Rectangle {
+                                            height: parent.height
+                                            radius: 3.5
+                                            width: parent.width * Math.max(0.04, Math.min(1.0, ttsManager.downloadProgress))
+                                            color: settingsSheet.theme.primary
+                                        }
+                                    }
+                                }
+
+                                // Not downloaded yet -> Download Model button
+                                Column {
+                                    visible: !settingsDownloadCard.isInstalled && !settingsDownloadCard.isDownloadingThis
+                                    width: parent.width
+                                    spacing: 8
+
+                                    Text {
+                                        width: parent.width
+                                        text: qsTr("Offline model not downloaded (%1)").arg(ttsManager.modelSizeLabel(settingsDownloadCard.activeEng, settingsDownloadCard.activeVoice))
+                                        color: settingsSheet.theme.onSurface
+                                        font.pixelSize: 12
+                                        font.weight: Font.DemiBold
+                                        wrapMode: Text.WordWrap
+                                    }
+
+                                    Text {
+                                        width: parent.width
+                                        text: qsTr("Download once to store locally on this device — runs 100% offline afterward.")
+                                        color: settingsSheet.theme.onSurfaceVariant
+                                        font.pixelSize: 11
+                                        wrapMode: Text.WordWrap
+                                    }
+
+                                    Rectangle {
+                                        implicitWidth: Math.min(parent.width, settingsDlBtnRow.implicitWidth + 28)
+                                        implicitHeight: 38
+                                        radius: 19
+                                        color: settingsSheet.theme.primary
+
+                                        Row {
+                                            id: settingsDlBtnRow
+                                            anchors.centerIn: parent
+                                            spacing: 6
+                                            M3Icon {
+                                                name: "download"
+                                                iconColor: settingsSheet.theme.onPrimary
+                                                width: 15
+                                                height: 15
+                                                anchors.verticalCenter: parent.verticalCenter
+                                            }
+                                            Text {
+                                                text: qsTr("Download Model (%1)").arg(ttsManager.modelSizeLabel(settingsDownloadCard.activeEng, settingsDownloadCard.activeVoice))
+                                                color: settingsSheet.theme.onPrimary
+                                                font.pixelSize: 12
+                                                font.weight: Font.DemiBold
+                                                anchors.verticalCenter: parent.verticalCenter
+                                            }
+                                        }
+
+                                        MouseArea {
+                                            anchors.fill: parent
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: ttsManager.downloadModel(settingsDownloadCard.activeEng, settingsDownloadCard.activeVoice)
+                                        }
+                                    }
+                                }
+
+                                Text {
+                                    visible: ttsManager.downloadError.length > 0 && !settingsDownloadCard.isDownloadingThis
+                                    width: parent.width
+                                    text: ttsManager.downloadError
+                                    color: "#dc2626"
+                                    font.pixelSize: 11
+                                    wrapMode: Text.WordWrap
+                                }
+                            }
+                        }
                     }
 
                     // Reading Speed (0.75x - 2.0x)

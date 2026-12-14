@@ -7,7 +7,7 @@ set(CMAKE_AUTOMOC ON)
 
 include(GNUInstallDirs)
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Quick QuickControls2)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Network Quick QuickControls2)
 find_package(ZLIB QUIET)
 
 qt_standard_project_setup(REQUIRES 6.5)
@@ -52,6 +52,7 @@ target_include_directories(pustak-reader PRIVATE
 target_link_libraries(pustak-reader PRIVATE
     Qt6::Core
     Qt6::Gui
+    Qt6::Network
     Qt6::Quick
     Qt6::QuickControls2
 )

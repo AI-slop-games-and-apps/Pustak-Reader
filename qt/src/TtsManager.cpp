@@ -4,6 +4,9 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
 #include <QRegularExpression>
 #include <QStandardPaths>
 #include <QUuid>
@@ -23,6 +26,65 @@ double clampRate(double rate) {
     if (rate < 0.75) return 0.75;
     if (rate > 2.0) return 2.0;
     return rate;
+}
+
+struct OfflineModelSpec {
+    QString fileName;
+    QString sizeLabel;
+    QString downloadUrl;
+    QString configUrl;
+};
+
+OfflineModelSpec resolveModelSpec(const QString &engineId, const QString &voiceId) {
+    if (engineId == QStringLiteral("piper")) {
+        if (voiceId.contains(QStringLiteral("amy"), Qt::CaseInsensitive)) {
+            return {
+                QStringLiteral("en_US-amy-medium.onnx"),
+                QStringLiteral("~63 MB"),
+                QStringLiteral("https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/amy/medium/en_US-amy-medium.onnx"),
+                QStringLiteral("https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/amy/medium/en_US-amy-medium.onnx.json")
+            };
+        }
+        if (voiceId.contains(QStringLiteral("alan"), Qt::CaseInsensitive)) {
+            return {
+                QStringLiteral("en_GB-alan-medium.onnx"),
+                QStringLiteral("~63 MB"),
+                QStringLiteral("https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_GB/alan/medium/en_GB-alan-medium.onnx"),
+                QStringLiteral("https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_GB/alan/medium/en_GB-alan-medium.onnx.json")
+            };
+        }
+        if (voiceId.contains(QStringLiteral("rohan"), Qt::CaseInsensitive)) {
+            return {
+                QStringLiteral("hi_IN-rohan-medium.onnx"),
+                QStringLiteral("~63 MB"),
+                QStringLiteral("https://huggingface.co/rhasspy/piper-voices/resolve/main/hi/hi_IN/rohan/medium/hi_IN-rohan-medium.onnx"),
+                QStringLiteral("https://huggingface.co/rhasspy/piper-voices/resolve/main/hi/hi_IN/rohan/medium/hi_IN-rohan-medium.onnx.json")
+            };
+        }
+        return {
+            QStringLiteral("en_US-lessac-medium.onnx"),
+            QStringLiteral("~63 MB"),
+            QStringLiteral("https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx"),
+            QStringLiteral("https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx.json")
+        };
+    }
+
+    if (engineId == QStringLiteral("kokoro")) {
+        return {
+            QStringLiteral("kokoro-v1.0-quantized.onnx"),
+            QStringLiteral("~92 MB"),
+            QStringLiteral("https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/onnx/model_quantized.onnx"),
+            QString()
+        };
+    }
+
+    return {};
+}
+
+QString formatBytesHuman(qint64 bytes) {
+    if (bytes <= 0) return QStringLiteral("0 MB");
+    const double mb = static_cast<double>(bytes) / (1024.0 * 1024.0);
+    return QStringLiteral("%1 MB").arg(mb, 0, 'f', 1);
 }
 
 }  // namespace
@@ -59,6 +121,7 @@ TtsManager::TtsManager(QObject *parent)
 }
 
 TtsManager::~TtsManager() {
+    cancelModelDownload();
     stop();
 }
 
@@ -195,9 +258,246 @@ bool TtsManager::importModelFile(const QString &engineId, const QUrl &sourceUrl)
     }
     const bool ok = QFile::copy(srcPath, destPath);
     if (ok) {
+        m_modelsRevision += 1;
+        emit modelsChanged();
         emit voicesChanged();
     }
     return ok;
+}
+
+bool TtsManager::isModelInstalled(const QString &engineId, const QString &voiceId) const {
+    if (engineId.isEmpty() || engineId == QStringLiteral("system")) {
+        return true;
+    }
+    const OfflineModelSpec spec = resolveModelSpec(engineId, voiceId);
+    if (!spec.fileName.isEmpty()) {
+        const QString exactPath = modelsDirectory() + QLatin1Char('/') + engineId + QLatin1Char('/') + spec.fileName;
+        if (QFileInfo::exists(exactPath) && QFileInfo(exactPath).size() > 0) {
+            return true;
+        }
+    }
+    return !installedModelsForEngine(engineId).isEmpty();
+}
+
+QString TtsManager::modelSizeLabel(const QString &engineId, const QString &voiceId) const {
+    if (engineId.isEmpty() || engineId == QStringLiteral("system")) {
+        return QStringLiteral("Built-in");
+    }
+    return resolveModelSpec(engineId, voiceId).sizeLabel;
+}
+
+QString TtsManager::modelFileName(const QString &engineId, const QString &voiceId) const {
+    if (engineId.isEmpty() || engineId == QStringLiteral("system")) {
+        return {};
+    }
+    const QStringList installed = installedModelsForEngine(engineId);
+    const OfflineModelSpec spec = resolveModelSpec(engineId, voiceId);
+    if (!spec.fileName.isEmpty() && installed.contains(spec.fileName)) {
+        return spec.fileName;
+    }
+    if (!installed.isEmpty()) {
+        return installed.first();
+    }
+    return spec.fileName;
+}
+
+void TtsManager::cleanupActiveDownload(bool removePartialFile) {
+    if (m_downloadReply) {
+        m_downloadReply->disconnect(this);
+        m_downloadReply->abort();
+        m_downloadReply->deleteLater();
+        m_downloadReply = nullptr;
+    }
+    if (m_downloadFile) {
+        if (m_downloadFile->isOpen()) {
+            m_downloadFile->close();
+        }
+        delete m_downloadFile;
+        m_downloadFile = nullptr;
+    }
+    if (removePartialFile && !m_downloadPartPath.isEmpty()) {
+        QFile::remove(m_downloadPartPath);
+    }
+    m_downloadPartPath.clear();
+    m_downloadFinalPath.clear();
+    m_downloadConfigUrl.clear();
+}
+
+void TtsManager::cancelModelDownload() {
+    const bool wasDownloading = m_downloading;
+    cleanupActiveDownload(true);
+    m_downloading = false;
+    m_downloadingEngine.clear();
+    m_downloadProgress = 0.0;
+    m_downloadStatus.clear();
+    if (wasDownloading) {
+        m_downloadError.clear();
+        emit downloadStateChanged();
+    }
+}
+
+void TtsManager::startConfigDownloadIfNeeded(const QString &configUrl, const QString &destPath) {
+    if (configUrl.isEmpty() || destPath.isEmpty() || !m_netManager) return;
+    QNetworkRequest req{QUrl(configUrl)};
+    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+    QNetworkReply *cfgReply = m_netManager->get(req);
+    connect(cfgReply, &QNetworkReply::finished, this, [cfgReply, destPath]() {
+        if (cfgReply->error() == QNetworkReply::NoError) {
+            QFile cfgFile(destPath);
+            if (cfgFile.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+                cfgFile.write(cfgReply->readAll());
+                cfgFile.close();
+            }
+        }
+        cfgReply->deleteLater();
+    });
+}
+
+void TtsManager::downloadModel(const QString &engineId, const QString &voiceId) {
+    if (engineId.isEmpty() || engineId == QStringLiteral("system")) {
+        return;
+    }
+    cancelModelDownload();
+
+    const OfflineModelSpec spec = resolveModelSpec(engineId, voiceId);
+    if (spec.downloadUrl.isEmpty() || spec.fileName.isEmpty()) {
+        m_downloadError = QStringLiteral("No download mirror available for this model.");
+        emit downloadStateChanged();
+        return;
+    }
+
+    const QString targetDir = modelsDirectory() + QLatin1Char('/') + engineId;
+    if (!QDir().mkpath(targetDir)) {
+        m_downloadError = QStringLiteral("Could not create local model storage folder.");
+        emit downloadStateChanged();
+        return;
+    }
+
+    m_downloadFinalPath = targetDir + QLatin1Char('/') + spec.fileName;
+    m_downloadPartPath = m_downloadFinalPath + QStringLiteral(".part");
+    m_downloadConfigUrl = spec.configUrl;
+
+    QFile::remove(m_downloadPartPath);
+    m_downloadFile = new QFile(m_downloadPartPath, this);
+    if (!m_downloadFile->open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        cleanupActiveDownload(true);
+        m_downloadError = QStringLiteral("Unable to write downloaded model file.");
+        emit downloadStateChanged();
+        return;
+    }
+
+    if (!m_netManager) {
+        m_netManager = new QNetworkAccessManager(this);
+    }
+
+    m_downloading = true;
+    m_downloadingEngine = engineId;
+    m_downloadProgress = 0.02;
+    m_downloadStatus = QStringLiteral("Connecting (%1)…").arg(spec.sizeLabel);
+    m_downloadError.clear();
+    emit downloadStateChanged();
+
+    QNetworkRequest req{QUrl(spec.downloadUrl)};
+    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+    req.setRawHeader("User-Agent", "PustakReader/1.0");
+    m_downloadReply = m_netManager->get(req);
+
+    connect(m_downloadReply, &QNetworkReply::readyRead, this, [this]() {
+        if (m_downloadReply && m_downloadFile && m_downloadFile->isOpen()) {
+            m_downloadFile->write(m_downloadReply->readAll());
+        }
+    });
+
+    connect(m_downloadReply, &QNetworkReply::downloadProgress, this, [this](qint64 received, qint64 total) {
+        if (!m_downloading) return;
+        if (total > 0) {
+            const double ratio = static_cast<double>(received) / static_cast<double>(total);
+            m_downloadProgress = qBound(0.02, ratio, 0.99);
+            m_downloadStatus = QStringLiteral("Downloading… %1 / %2")
+                .arg(formatBytesHuman(received), formatBytesHuman(total));
+        } else {
+            m_downloadProgress = qBound(0.05, static_cast<double>(received) / (65.0 * 1024.0 * 1024.0), 0.95);
+            m_downloadStatus = QStringLiteral("Downloading… %1").arg(formatBytesHuman(received));
+        }
+        emit downloadStateChanged();
+    });
+
+    connect(m_downloadReply, &QNetworkReply::finished, this, [this]() {
+        if (!m_downloadReply) return;
+        const QNetworkReply::NetworkError netErr = m_downloadReply->error();
+        const QString errStr = m_downloadReply->errorString();
+
+        if (m_downloadFile && m_downloadFile->isOpen()) {
+            m_downloadFile->write(m_downloadReply->readAll());
+            m_downloadFile->flush();
+            m_downloadFile->close();
+        }
+
+        const QString partPath = m_downloadPartPath;
+        const QString finalPath = m_downloadFinalPath;
+        const QString cfgUrl = m_downloadConfigUrl;
+
+        cleanupActiveDownload(false);
+
+        if (netErr != QNetworkReply::NoError) {
+            QFile::remove(partPath);
+            m_downloading = false;
+            m_downloadingEngine.clear();
+            m_downloadProgress = 0.0;
+            m_downloadStatus.clear();
+            if (netErr != QNetworkReply::OperationCanceledError) {
+                m_downloadError = QStringLiteral("Download failed: %1").arg(errStr);
+            }
+            emit downloadStateChanged();
+            return;
+        }
+
+        if (QFile::exists(finalPath)) {
+            QFile::remove(finalPath);
+        }
+        const bool moved = QFile::rename(partPath, finalPath);
+        if (!moved) {
+            QFile::remove(partPath);
+            m_downloading = false;
+            m_downloadingEngine.clear();
+            m_downloadProgress = 0.0;
+            m_downloadStatus.clear();
+            m_downloadError = QStringLiteral("Could not save downloaded model file.");
+            emit downloadStateChanged();
+            return;
+        }
+
+        if (!cfgUrl.isEmpty()) {
+            startConfigDownloadIfNeeded(cfgUrl, finalPath + QStringLiteral(".json"));
+        }
+
+        m_downloading = false;
+        m_downloadingEngine.clear();
+        m_downloadProgress = 1.0;
+        m_downloadStatus = QStringLiteral("Downloaded · Ready offline");
+        m_downloadError.clear();
+        m_modelsRevision += 1;
+        emit modelsChanged();
+        emit voicesChanged();
+        emit downloadStateChanged();
+    });
+}
+
+bool TtsManager::deleteDownloadedModel(const QString &engineId, const QString &voiceId) {
+    if (engineId.isEmpty() || engineId == QStringLiteral("system")) {
+        return false;
+    }
+    const QString file = modelFileName(engineId, voiceId);
+    if (file.isEmpty()) return false;
+    const QString targetPath = modelsDirectory() + QLatin1Char('/') + engineId + QLatin1Char('/') + file;
+    const bool removed = QFile::remove(targetPath);
+    QFile::remove(targetPath + QStringLiteral(".json"));
+    if (removed) {
+        m_modelsRevision += 1;
+        emit modelsChanged();
+        emit voicesChanged();
+    }
+    return removed;
 }
 
 void TtsManager::speakPageText(

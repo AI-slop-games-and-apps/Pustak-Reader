@@ -7,9 +7,11 @@ import {
   extractReadablePageText,
   extractReadableSpreadText,
   formatTtsRate,
+  getTtsVoicePreset,
   INITIAL_TTS_UI_STATE,
   nextTtsSpeedPreset,
   resolveAutoAdvanceTarget,
+  resolveOfflineModelAvailability,
   splitIntoSpeakableChunks,
   TTS_ENGINE_OPTIONS,
 } from './ttsController';
@@ -20,6 +22,47 @@ test('default TTS engine is Android / OS Built-in TTS alongside Piper and Kokoro
   assert.match(TTS_ENGINE_OPTIONS[0]?.name ?? '', /Android \/ OS/i);
   const ids = TTS_ENGINE_OPTIONS.map((e) => e.id);
   assert.deepEqual(ids, ['system', 'piper', 'kokoro']);
+});
+
+test('offline neural voice presets expose valid download URLs and availability states', () => {
+  assert.equal(resolveOfflineModelAvailability('system', '', []), 'built-in');
+  assert.equal(
+    resolveOfflineModelAvailability('piper', 'piper:en_US-lessac-medium', []),
+    'not-downloaded'
+  );
+  assert.equal(
+    resolveOfflineModelAvailability('piper', 'piper:en_US-lessac-medium', [
+      {
+        engine: 'piper',
+        voiceId: 'piper:en_US-lessac-medium',
+        fileName: 'en_US-lessac-medium.onnx',
+      },
+    ]),
+    'installed'
+  );
+  // Kokoro voices share the single Kokoro-82M ONNX weight file
+  assert.equal(
+    resolveOfflineModelAvailability('kokoro', 'kokoro:am_michael', [
+      {
+        engine: 'kokoro',
+        voiceId: 'kokoro:af_heart',
+        fileName: 'kokoro-v1.0-quantized.onnx',
+      },
+    ]),
+    'installed'
+  );
+
+  for (const engine of TTS_ENGINE_OPTIONS) {
+    if (engine.id === 'system') continue;
+    assert.ok(engine.presets.length > 0);
+    for (const preset of engine.presets) {
+      const resolved = getTtsVoicePreset(engine.id, preset.id);
+      assert.equal(resolved?.id, preset.id);
+      assert.match(preset.downloadUrl, /^https:\/\/huggingface\.co\/.+\.onnx$/);
+      assert.ok(preset.fileName.endsWith('.onnx'));
+      assert.ok(preset.approxSizeLabel.length > 0);
+    }
+  }
 });
 
 test('clampTtsRate enforces 0.75x to 2.0x bounds and formats cleanly', () => {
