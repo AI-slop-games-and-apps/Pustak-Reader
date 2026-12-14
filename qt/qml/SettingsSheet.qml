@@ -31,11 +31,15 @@ Popup {
     property real dragOffsetY: 0
     property bool draggingSheet: false
 
+    readonly property real cardDragScale: Math.max(0.95, 1.0 - (dragOffsetY / 2400.0))
+
     y: restingY
+    scale: 1.0
 
     onDragOffsetYChanged: {
         if (opened) {
             y = restingY + dragOffsetY
+            scale = cardDragScale
         }
     }
 
@@ -48,11 +52,13 @@ Popup {
     onAboutToShow: {
         dragOffsetY = 0
         draggingSheet = false
+        scale = 1.0
     }
 
     onClosed: {
         dragOffsetY = 0
         draggingSheet = false
+        scale = 1.0
     }
 
     NumberAnimation {
@@ -60,60 +66,52 @@ Popup {
         target: settingsSheet
         property: "dragOffsetY"
         to: 0
-        duration: 220
-        easing.type: Easing.OutCubic
+        duration: 240
+        easing.type: Easing.OutQuint
     }
 
+    // Solid card-style swipe up from bottom edge (no ghostly fade)
     enter: Transition {
         ParallelAnimation {
             NumberAnimation {
                 property: "y"
-                from: settingsSheet.parent ? settingsSheet.parent.height : (settingsSheet.restingY + 320)
+                from: settingsSheet.parent ? (settingsSheet.parent.height + 24) : (settingsSheet.restingY + 420)
                 to: settingsSheet.restingY
-                duration: 280
-                easing.type: Easing.OutCubic
+                duration: 360
+                easing.type: Easing.OutQuint
             }
             NumberAnimation {
-                property: "opacity"
-                from: 0.0
+                property: "scale"
+                from: 0.95
                 to: 1.0
-                duration: 200
-                easing.type: Easing.OutCubic
+                duration: 360
+                easing.type: Easing.OutQuint
             }
         }
     }
 
+    // Solid card-style swipe down past bottom edge
     exit: Transition {
         ParallelAnimation {
             NumberAnimation {
                 property: "y"
                 from: settingsSheet.y
-                to: settingsSheet.parent ? settingsSheet.parent.height : (settingsSheet.restingY + 320)
-                duration: 240
+                to: settingsSheet.parent ? (settingsSheet.parent.height + 24) : (settingsSheet.restingY + 420)
+                duration: 280
                 easing.type: Easing.InCubic
             }
             NumberAnimation {
-                property: "opacity"
-                from: 1.0
-                to: 0.0
-                duration: 200
+                property: "scale"
+                from: settingsSheet.scale
+                to: 0.95
+                duration: 280
                 easing.type: Easing.InCubic
             }
         }
     }
 
     Overlay.modal: Rectangle {
-        color: "#80000000"
-        opacity: settingsSheet.opened
-            ? Math.max(0.2, 1.0 - (settingsSheet.dragOffsetY / 360.0))
-            : 0.0
-        Behavior on opacity {
-            enabled: !settingsSheet.draggingSheet
-            NumberAnimation {
-                duration: 220
-                easing.type: Easing.OutCubic
-            }
-        }
+        color: Qt.rgba(0, 0, 0, 0.55 * Math.max(0.15, 1.0 - (settingsSheet.dragOffsetY / 380.0)))
     }
 
     background: Item {

@@ -152,7 +152,7 @@ export function SettingsModal({
         setShouldRender(false);
         setDragOffsetY(0);
         setExpandedAbout(null);
-      }, 280);
+      }, 330);
     }
 
     return () => {
@@ -268,22 +268,34 @@ export function SettingsModal({
     },
   ];
 
-  const backdropDragFactor = Math.max(0.2, 1 - dragOffsetY / 360);
+  const backdropDragFactor = Math.max(0.15, 1 - dragOffsetY / 380);
+  const cardDragScale = Math.max(0.95, 1 - dragOffsetY / 2400);
 
   return (
     <div
-      data-testid="settings-backdrop"
+      data-testid="settings-overlay"
       data-state={isVisible ? 'open' : 'closing'}
-      style={{
-        opacity: isVisible ? backdropDragFactor : 0,
-      }}
-      className={`fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-xs sm:p-6 transition-opacity duration-250 ease-out motion-reduce:transition-none ${
+      className={`fixed inset-0 z-50 flex items-end sm:items-center justify-center overflow-hidden sm:p-6 ${
         isVisible ? 'pointer-events-auto' : 'pointer-events-none'
       }`}
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
     >
+      {/* Separate backdrop scrim so the Settings card stays 100% solid opaque while swiping */}
+      <div
+        data-testid="settings-backdrop"
+        data-state={isVisible ? 'open' : 'closing'}
+        aria-hidden="true"
+        style={{
+          opacity: isVisible ? backdropDragFactor : 0,
+        }}
+        onClick={onClose}
+        className={`absolute inset-0 bg-black/55 backdrop-blur-xs motion-reduce:transition-none ${
+          isDraggingSheet
+            ? 'transition-none'
+            : 'transition-opacity duration-300 ease-out'
+        }`}
+      />
+
+      {/* Solid physical Settings card swiping up from bottom edge and back down */}
       <div
         role="dialog"
         aria-modal="true"
@@ -293,16 +305,16 @@ export function SettingsModal({
         style={
           isDraggingSheet
             ? {
-                transform: `translate3d(0, ${dragOffsetY}px, 0)`,
+                transform: `translate3d(0, ${dragOffsetY}px, 0) scale(${cardDragScale})`,
               }
             : undefined
         }
-        className={`flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-t-[28px] sm:rounded-[28px] bg-[var(--m3-surface)] text-[var(--m3-on-surface)] shadow-2xl border border-[var(--m3-outline-variant)]/60 will-change-transform motion-reduce:transition-none ${
+        className={`relative z-10 flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-t-[28px] sm:rounded-[28px] bg-[var(--m3-surface)] text-[var(--m3-on-surface)] shadow-[0_24px_64px_-12px_rgba(0,0,0,0.45)] border border-[var(--m3-outline-variant)]/70 will-change-transform motion-reduce:transition-none ${
           isDraggingSheet
             ? 'transition-none'
             : isVisible
-            ? 'translate-y-0 opacity-100 transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]'
-            : 'translate-y-full sm:translate-y-16 opacity-0 transition-[transform,opacity] duration-250 ease-[cubic-bezier(0.4,0,1,1)]'
+            ? 'translate-y-0 scale-100 transition-transform duration-[380ms] ease-[cubic-bezier(0.22,1,0.36,1)]'
+            : 'translate-y-[105vh] scale-[0.95] transition-transform duration-[300ms] ease-[cubic-bezier(0.32,0,0.67,0)]'
         }`}
       >
         {/* Interactive swipe-down handle + header zone */}
