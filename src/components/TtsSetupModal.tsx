@@ -137,7 +137,7 @@ export function TtsSetupModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="tts-setup-title"
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4"
     >
       <div
         aria-hidden="true"
@@ -148,7 +148,7 @@ export function TtsSetupModal({
       />
 
       <div
-        className={`relative z-10 flex max-h-[90vh] w-full sm:max-w-lg flex-col overflow-hidden rounded-t-[28px] sm:rounded-[28px] border border-[var(--m3-outline-variant)] bg-[var(--m3-surface)] text-[var(--m3-on-surface)] shadow-2xl transition-transform duration-280 ease-out will-change-transform ${
+        className={`relative z-10 flex max-h-[88vh] w-full max-w-lg flex-col overflow-hidden rounded-[26px] border border-[var(--m3-outline-variant)] bg-[var(--m3-surface)] text-[var(--m3-on-surface)] shadow-2xl transition-transform duration-280 ease-out will-change-transform ${
           isVisible ? 'translate-y-0' : 'translate-y-[105vh]'
         }`}
       >
@@ -353,10 +353,12 @@ export function TtsSetupModal({
           <button
             type="button"
             onClick={handleConfirm}
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[var(--m3-primary)] px-5 text-sm font-semibold text-[var(--m3-on-primary)] shadow-xs hover:opacity-95"
+            className="inline-flex min-h-[44px] items-center gap-2 whitespace-nowrap rounded-full bg-[var(--m3-primary)] px-4 sm:px-5 text-sm font-semibold text-[var(--m3-on-primary)] shadow-xs hover:opacity-95"
           >
-            <Volume2 className="h-4 w-4" aria-hidden="true" />
-            Save &amp; Start Read Aloud
+            <Volume2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>
+              Save &amp; Start<span className="hidden sm:inline"> Read Aloud</span>
+            </span>
           </button>
         </div>
       </div>

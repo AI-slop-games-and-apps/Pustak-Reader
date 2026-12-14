@@ -4345,14 +4345,13 @@ Item {
     Popup {
         id: ttsSetupPopup
         parent: Overlay.overlay
+        anchors.centerIn: parent
         modal: true
         focus: true
-        padding: 0
+        padding: 18
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-        width: parent ? Math.min(parent.width - 24, 480) : 360
-        height: parent ? Math.min(parent.height * 0.86, ttsSetupCol.implicitHeight + 28) : 520
-        x: parent ? Math.round((parent.width - width) / 2) : 0
-        y: parent ? (parent.width < 640 ? (parent.height - height) : Math.round((parent.height - height) / 2)) : 0
+        width: parent ? Math.min(parent.width - 28, 460) : 332
+        height: parent ? Math.min(parent.height - 48, ttsSetupCol.implicitHeight + 36) : 500
 
         Overlay.modal: Rectangle {
             color: Qt.rgba(0, 0, 0, 0.52)
@@ -4366,55 +4365,64 @@ Item {
         }
 
         contentItem: Flickable {
+            id: ttsSetupFlick
             clip: true
+            boundsBehavior: Flickable.StopAtBounds
             contentWidth: width
-            contentHeight: ttsSetupCol.implicitHeight + 24
+            contentHeight: ttsSetupCol.implicitHeight
 
-            ColumnLayout {
+            Column {
                 id: ttsSetupCol
-                width: parent.width - 32
-                x: 16
-                y: 14
-                spacing: 14
+                width: ttsSetupFlick.width
+                spacing: 12
 
                 RowLayout {
-                    Layout.fillWidth: true
+                    width: parent.width
                     spacing: 10
 
                     Rectangle {
-                        width: 40
-                        height: 40
-                        radius: 14
+                        Layout.preferredWidth: 38
+                        Layout.preferredHeight: 38
+                        implicitWidth: 38
+                        implicitHeight: 38
+                        radius: 13
                         color: readerRoot.theme.primaryContainer
                         M3Icon {
                             anchors.centerIn: parent
                             name: "volume"
                             iconColor: readerRoot.theme.onPrimaryContainer
-                            width: 20
-                            height: 20
+                            width: 19
+                            height: 19
                         }
                     }
 
                     ColumnLayout {
                         Layout.fillWidth: true
+                        Layout.minimumWidth: 0
                         spacing: 2
                         Text {
+                            Layout.fillWidth: true
                             text: qsTr("Set Up Offline Read Aloud")
                             color: readerRoot.theme.onSurface
-                            font.pixelSize: 17
+                            font.pixelSize: 16
                             font.weight: Font.DemiBold
+                            wrapMode: Text.WordWrap
                         }
                         Text {
+                            Layout.fillWidth: true
                             text: qsTr("Choose a local voice model to begin")
                             color: readerRoot.theme.onSurfaceVariant
                             font.pixelSize: 12
+                            wrapMode: Text.WordWrap
                         }
                     }
 
                     Rectangle {
-                        width: 40
-                        height: 40
-                        radius: 20
+                        Layout.preferredWidth: 36
+                        Layout.preferredHeight: 36
+                        implicitWidth: 36
+                        implicitHeight: 36
+                        radius: 18
                         color: closeTtsSetupArea.pressed ? readerRoot.theme.surfaceHigh : "transparent"
                         M3Icon { anchors.centerIn: parent; name: "close"; iconColor: readerRoot.theme.onSurfaceVariant; width: 18; height: 18 }
                         MouseArea {
@@ -4428,8 +4436,8 @@ Item {
 
                 // Clear Offline Privacy Notice
                 Rectangle {
-                    Layout.fillWidth: true
-                    implicitHeight: setupPrivRow.implicitHeight + 20
+                    width: parent.width
+                    implicitHeight: setupPrivRow.implicitHeight + 22
                     radius: 16
                     color: readerRoot.theme.primaryContainer
                     border.width: 1
@@ -4437,20 +4445,27 @@ Item {
 
                     RowLayout {
                         id: setupPrivRow
-                        anchors.fill: parent
-                        anchors.margins: 10
-                        spacing: 8
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.leftMargin: 12
+                        anchors.rightMargin: 12
+                        spacing: 10
 
                         M3Icon {
                             name: "shield"
                             iconColor: readerRoot.theme.onPrimaryContainer
+                            Layout.preferredWidth: 18
+                            Layout.preferredHeight: 18
                             width: 18
                             height: 18
                             Layout.alignment: Qt.AlignTop
+                            Layout.topMargin: 2
                         }
 
                         ColumnLayout {
                             Layout.fillWidth: true
+                            Layout.minimumWidth: 0
                             spacing: 2
                             Text {
                                 text: qsTr("100% Offline — No audio leaves this device")
@@ -4483,32 +4498,40 @@ Item {
                     delegate: Rectangle {
                         required property var modelData
                         readonly property bool sel: readerRoot.ttsSetupEngine === modelData.id
-                        Layout.fillWidth: true
-                        implicitHeight: optCol.implicitHeight + 20
+                        width: ttsSetupCol.width
+                        implicitHeight: optCol.implicitHeight + 22
                         radius: 16
                         color: sel ? readerRoot.theme.secondaryContainer : readerRoot.theme.surfaceLow
                         border.width: sel ? 1.5 : 1
                         border.color: sel ? readerRoot.theme.primary : readerRoot.theme.outlineVariant
 
-                        ColumnLayout {
+                        Column {
                             id: optCol
-                            anchors.fill: parent
-                            anchors.margins: 10
-                            spacing: 3
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.leftMargin: 12
+                            anchors.rightMargin: 12
+                            spacing: 4
 
                             RowLayout {
-                                Layout.fillWidth: true
+                                width: parent.width
                                 spacing: 6
                                 Text {
                                     text: modelData.title
                                     color: sel ? readerRoot.theme.onSecondaryContainer : readerRoot.theme.onSurface
                                     font.pixelSize: 13
                                     font.weight: Font.DemiBold
+                                    elide: Text.ElideRight
+                                    Layout.maximumWidth: Math.max(80, optCol.width - optBadgeBox.implicitWidth - 30)
                                 }
                                 Rectangle {
-                                    implicitWidth: optBadge.implicitWidth + 10
-                                    implicitHeight: 19
-                                    radius: 9.5
+                                    id: optBadgeBox
+                                    Layout.preferredWidth: optBadge.implicitWidth + 12
+                                    Layout.preferredHeight: 20
+                                    implicitWidth: optBadge.implicitWidth + 12
+                                    implicitHeight: 20
+                                    radius: 10
                                     color: modelData.id === "system" ? readerRoot.theme.primary : readerRoot.theme.surfaceHighest
                                     Text {
                                         id: optBadge
@@ -4519,16 +4542,24 @@ Item {
                                         font.weight: Font.DemiBold
                                     }
                                 }
-                                Item { Layout.fillWidth: true }
-                                M3Icon { visible: sel; name: "check"; iconColor: readerRoot.theme.primary; width: 15; height: 15 }
+                                Item { Layout.fillWidth: true; Layout.minimumWidth: 0 }
+                                M3Icon {
+                                    visible: sel
+                                    name: "check"
+                                    iconColor: readerRoot.theme.primary
+                                    Layout.preferredWidth: 15
+                                    Layout.preferredHeight: 15
+                                    width: 15
+                                    height: 15
+                                }
                             }
 
                             Text {
+                                width: parent.width
                                 text: modelData.desc
                                 color: sel ? readerRoot.theme.onSecondaryContainer : readerRoot.theme.onSurfaceVariant
                                 font.pixelSize: 11
                                 wrapMode: Text.WordWrap
-                                Layout.fillWidth: true
                             }
                         }
 
@@ -4541,16 +4572,16 @@ Item {
                 }
 
                 // Reading Speed Slider (0.75x - 2.0x)
-                ColumnLayout {
-                    Layout.fillWidth: true
+                Column {
+                    width: parent.width
                     spacing: 4
                     RowLayout {
-                        Layout.fillWidth: true
-                        Text { text: qsTr("Reading speed"); color: readerRoot.theme.onSurface; font.pixelSize: 13; font.weight: Font.DemiBold; Layout.fillWidth: true }
+                        width: parent.width
+                        Text { text: qsTr("Reading speed"); color: readerRoot.theme.onSurface; font.pixelSize: 13; font.weight: Font.DemiBold; Layout.fillWidth: true; Layout.minimumWidth: 0 }
                         Text { text: readerRoot.formatTtsRateLabel(readerRoot.ttsSetupRate); color: readerRoot.theme.primary; font.pixelSize: 12; font.weight: Font.DemiBold }
                     }
                     Slider {
-                        Layout.fillWidth: true
+                        width: parent.width
                         from: 0.75
                         to: 2.0
                         stepSize: 0.05
@@ -4561,12 +4592,14 @@ Item {
 
                 // Footer Actions
                 RowLayout {
-                    Layout.fillWidth: true
+                    width: parent.width
                     spacing: 10
 
-                    Item { Layout.fillWidth: true }
+                    Item { Layout.fillWidth: true; Layout.minimumWidth: 0 }
 
                     Rectangle {
+                        Layout.preferredWidth: cancelSetupTxt.implicitWidth + 28
+                        Layout.preferredHeight: 42
                         implicitWidth: cancelSetupTxt.implicitWidth + 28
                         implicitHeight: 42
                         radius: 21
@@ -4576,6 +4609,8 @@ Item {
                     }
 
                     Rectangle {
+                        Layout.preferredWidth: saveSetupTxt.implicitWidth + 32
+                        Layout.preferredHeight: 42
                         implicitWidth: saveSetupTxt.implicitWidth + 32
                         implicitHeight: 42
                         radius: 21

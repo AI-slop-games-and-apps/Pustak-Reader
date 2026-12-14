@@ -1230,6 +1230,7 @@ Popup {
 
                             ColumnLayout {
                                 Layout.fillWidth: true
+                                Layout.minimumWidth: 0
                                 spacing: 3
 
                                 Text {
@@ -1271,7 +1272,7 @@ Popup {
                                 {
                                     id: "system",
                                     name: qsTr("Android / OS Built-in TTS"),
-                                    badge: qsTr("Default · Instant"),
+                                    badge: qsTr("Default"),
                                     desc: qsTr("Uses your device’s native offline speech synthesizer with zero extra downloads.")
                                 },
                                 {
@@ -1298,24 +1299,32 @@ Popup {
                                 border.width: sel ? 1.5 : 1
                                 border.color: sel ? settingsSheet.theme.primary : settingsSheet.theme.outlineVariant
 
-                                ColumnLayout {
+                                Column {
                                     id: engCol
-                                    anchors.fill: parent
-                                    anchors.margins: 12
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    anchors.leftMargin: 12
+                                    anchors.rightMargin: 12
                                     spacing: 4
 
                                     RowLayout {
-                                        Layout.fillWidth: true
-                                        spacing: 8
+                                        width: parent.width
+                                        spacing: 6
 
                                         Text {
                                             text: modelData.name
                                             color: sel ? settingsSheet.theme.onSecondaryContainer : settingsSheet.theme.onSurface
                                             font.pixelSize: 13
                                             font.weight: Font.DemiBold
+                                            elide: Text.ElideRight
+                                            Layout.maximumWidth: Math.max(80, engCol.width - badgeBox.implicitWidth - 30)
                                         }
 
                                         Rectangle {
+                                            id: badgeBox
+                                            Layout.preferredWidth: badgeLbl.implicitWidth + 12
+                                            Layout.preferredHeight: 20
                                             implicitWidth: badgeLbl.implicitWidth + 12
                                             implicitHeight: 20
                                             radius: 10
@@ -1331,25 +1340,27 @@ Popup {
                                             }
                                         }
 
-                                        Item { Layout.fillWidth: true }
+                                        Item { Layout.fillWidth: true; Layout.minimumWidth: 0 }
 
                                         M3Icon {
                                             visible: sel
                                             name: "check"
                                             iconColor: settingsSheet.theme.primary
+                                            Layout.preferredWidth: 16
+                                            Layout.preferredHeight: 16
                                             width: 16
                                             height: 16
                                         }
                                     }
 
                                     Text {
+                                        width: parent.width
                                         text: modelData.desc
                                         color: sel ? settingsSheet.theme.onSecondaryContainer : settingsSheet.theme.onSurfaceVariant
                                         opacity: 0.88
                                         font.pixelSize: 11
                                         lineHeight: 1.3
-                                        wrapMode: Text.WordWrap
-                                        Layout.fillWidth: true
+                                        wrapMode: Text.Wrap
                                     }
                                 }
 
