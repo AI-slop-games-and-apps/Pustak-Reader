@@ -445,7 +445,7 @@ export function TtsSettingsPanel({
             <span
               className={`inline-block rounded-full transition-transform ${
                 settings.ttsAutoAdvance
-                  ? 'h-6 w-6 translate-x-6 bg-white shadow-xs'
+                  ? 'h-6 w-6 translate-x-6 bg-[var(--m3-on-primary)] shadow-xs'
                   : 'h-4 w-4 translate-x-1.5 bg-[var(--m3-outline)]'
               }`}
             />

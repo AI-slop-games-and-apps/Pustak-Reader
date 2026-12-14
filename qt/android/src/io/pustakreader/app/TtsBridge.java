@@ -1,12 +1,18 @@
 package io.pustakreader.app;
 
 import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
 import android.speech.tts.Voice;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -33,7 +39,44 @@ public final class TtsBridge {
     private static String sPendingVoiceId = "";
     private static float sPendingRate = 1.0f;
 
+    private static final Handler sMainHandler = new Handler(Looper.getMainLooper());
+
     private TtsBridge() {}
+
+    private static List<String> discoverInstalledEnginePackages(Context appCtx) {
+        Set<String> packages = new LinkedHashSet<>();
+        try {
+            PackageManager pm = appCtx.getPackageManager();
+            if (pm != null) {
+                Intent intent = new Intent(TextToSpeech.Engine.INTENT_ACTION_TTS_SERVICE);
+                List<ResolveInfo> services = pm.queryIntentServices(intent, 0);
+                if (services != null) {
+                    for (ResolveInfo info : services) {
+                        if (info != null && info.serviceInfo != null && info.serviceInfo.packageName != null) {
+                            String pkg = info.serviceInfo.packageName.trim();
+                            if (!pkg.isEmpty()) {
+                                packages.add(pkg);
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return new ArrayList<>(packages);
+    }
+
+    private static void shutdownInternal() {
+        if (sTts != null) {
+            try {
+                sTts.stop();
+                sTts.shutdown();
+            } catch (Exception ignored) {
+            }
+            sTts = null;
+        }
+        sInitialized = false;
+    }
 
     public static synchronized void init(final Context context) {
         if (context == null || sInitialized || sInitializing) {
@@ -41,25 +84,70 @@ public final class TtsBridge {
         }
         sInitializing = true;
         final Context appCtx = context.getApplicationContext();
-        sTts = new TextToSpeech(appCtx, new TextToSpeech.OnInitListener() {
+        final List<String> candidates = new ArrayList<>();
+        // First try the OS default engine (null engine package), then fall back to each installed engine explicitly
+        candidates.add(null);
+        candidates.addAll(discoverInstalledEnginePackages(appCtx));
+        tryInitCandidate(appCtx, candidates, 0);
+    }
+
+    private static void tryInitCandidate(final Context appCtx, final List<String> candidates, final int index) {
+        sMainHandler.post(new Runnable() {
             @Override
-            public void onInit(int status) {
+            public void run() {
                 synchronized (TtsBridge.class) {
-                    sInitializing = false;
-                    if (status == TextToSpeech.SUCCESS) {
-                        sInitialized = true;
-                        installListener();
-                        if (sPendingText != null) {
-                            String txt = sPendingText;
-                            String vid = sPendingVoiceId;
-                            float rt = sPendingRate;
-                            sPendingText = null;
-                            speakChunksInternal(txt, vid, rt);
-                        }
-                    } else {
+                    shutdownInternal();
+                    if (index >= candidates.size()) {
+                        sInitializing = false;
                         sInitialized = false;
-                        sLastError.set("Android offline TTS engine failed to initialize.");
-                        sState.set(STATE_ERROR);
+                        sLastError.set("No Android TTS engine found. Install or enable a speech engine in Android Settings → Text-to-speech.");
+                        if (sPendingText != null) {
+                            sPendingText = null;
+                            sState.set(STATE_ERROR);
+                        }
+                        return;
+                    }
+
+                    final String enginePkg = candidates.get(index);
+                    TextToSpeech.OnInitListener listener = new TextToSpeech.OnInitListener() {
+                        @Override
+                        public void onInit(int status) {
+                            synchronized (TtsBridge.class) {
+                                if (status == TextToSpeech.SUCCESS && sTts != null) {
+                                    sInitializing = false;
+                                    sInitialized = true;
+                                    sLastError.set("");
+                                    installListener();
+                                    try {
+                                        int langRes = sTts.isLanguageAvailable(Locale.getDefault());
+                                        if (langRes < TextToSpeech.LANG_AVAILABLE) {
+                                            sTts.setLanguage(Locale.US);
+                                        }
+                                    } catch (Exception ignored) {
+                                    }
+                                    if (sPendingText != null) {
+                                        String txt = sPendingText;
+                                        String vid = sPendingVoiceId;
+                                        float rt = sPendingRate;
+                                        sPendingText = null;
+                                        speakChunksInternal(txt, vid, rt);
+                                    }
+                                } else {
+                                    // Try the next installed TTS engine package if default failed
+                                    tryInitCandidate(appCtx, candidates, index + 1);
+                                }
+                            }
+                        }
+                    };
+
+                    try {
+                        if (enginePkg == null || enginePkg.isEmpty()) {
+                            sTts = new TextToSpeech(appCtx, listener);
+                        } else {
+                            sTts = new TextToSpeech(appCtx, listener, enginePkg);
+                        }
+                    } catch (Exception e) {
+                        tryInitCandidate(appCtx, candidates, index + 1);
                     }
                 }
             }
@@ -162,6 +250,7 @@ public final class TtsBridge {
 
     public static synchronized void speakChunks(Context context, String joinedChunks, String voiceId, float speechRate) {
         if (!sInitialized || sTts == null) {
+            sLastError.set("");
             sPendingText = joinedChunks;
             sPendingVoiceId = voiceId != null ? voiceId : "";
             sPendingRate = speechRate;
@@ -223,7 +312,17 @@ public final class TtsBridge {
         for (int i = 0; i < nonEmpty.size(); i++) {
             int queueMode = (i == 0) ? TextToSpeech.QUEUE_FLUSH : TextToSpeech.QUEUE_ADD;
             String uid = "pustak_" + session + "_" + i;
-            sTts.speak(nonEmpty.get(i), queueMode, params, uid);
+            int res = sTts.speak(nonEmpty.get(i), queueMode, params, uid);
+            if (res == TextToSpeech.ERROR) {
+                sTts.setLanguage(Locale.US);
+                res = sTts.speak(nonEmpty.get(i), queueMode, params, uid);
+                if (res == TextToSpeech.ERROR) {
+                    sInitialized = false;
+                    sLastError.set("Android TTS engine could not synthesize speech. Check installed offline voice data in Android TTS settings.");
+                    sState.set(STATE_ERROR);
+                    return;
+                }
+            }
         }
     }
 

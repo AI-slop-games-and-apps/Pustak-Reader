@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Controls.Material
 import QtQuick.Layouts
 import PustakReader
 
@@ -11,6 +12,12 @@ Popup {
     property string activeTab: "appearance"
 
     signal openAboutDetail(string sectionId)
+
+    Material.theme: theme.darkMode ? Material.Dark : Material.Light
+    Material.primary: theme.primary
+    Material.accent: theme.primary
+    Material.background: theme.surface
+    Material.foreground: theme.textPrimary
 
     readonly property bool isMobile: parent ? parent.width < 640 : true
 
@@ -218,14 +225,14 @@ Popup {
 
                         Text {
                             text: qsTr("Reader Settings")
-                            color: settingsSheet.theme.onSurface
+                            color: settingsSheet.theme.textPrimary
                             font.pixelSize: 20
                             font.weight: Font.DemiBold
                         }
 
                         Text {
                             text: qsTr("Customize fonts, colors, page layout, and animation behavior")
-                            color: settingsSheet.theme.onSurfaceVariant
+                            color: settingsSheet.theme.textSecondary
                             font.pixelSize: 12
                             wrapMode: Text.WordWrap
                             Layout.fillWidth: true
@@ -241,7 +248,7 @@ Popup {
                         M3Icon {
                             anchors.centerIn: parent
                             name: "close"
-                            iconColor: settingsSheet.theme.onSurfaceVariant
+                            iconColor: settingsSheet.theme.textSecondary
                             width: 20
                             height: 20
                         }
@@ -303,7 +310,7 @@ Popup {
                                 id: tabText
                                 anchors.centerIn: parent
                                 text: modelData.label
-                                color: selected ? settingsSheet.theme.onSecondaryContainer : settingsSheet.theme.onSurfaceVariant
+                                color: selected ? settingsSheet.theme.textOnSecondaryContainer : settingsSheet.theme.textSecondary
                                 font.pixelSize: settingsSheet.isMobile ? 11 : 13
                                 font.weight: selected ? Font.DemiBold : Font.Medium
                             }
@@ -352,14 +359,14 @@ Popup {
 
                             Text {
                                 text: qsTr("Theme Mode")
-                                color: settingsSheet.theme.onSurface
+                                color: settingsSheet.theme.textPrimary
                                 font.pixelSize: 14
                                 font.weight: Font.DemiBold
                             }
 
                             Text {
                                 text: qsTr("Controls light and dark surfaces across the entire app without changing your accent color.")
-                                color: settingsSheet.theme.onSurfaceVariant
+                                color: settingsSheet.theme.textSecondary
                                 font.pixelSize: 12
                                 wrapMode: Text.WordWrap
                                 Layout.fillWidth: true
@@ -399,7 +406,7 @@ Popup {
                                         Text {
                                             anchors.centerIn: parent
                                             text: modelData.label
-                                            color: active ? settingsSheet.theme.onPrimary : settingsSheet.theme.onSurfaceVariant
+                                            color: active ? settingsSheet.theme.textOnPrimary : settingsSheet.theme.textSecondary
                                             font.pixelSize: 13
                                             font.weight: active ? Font.DemiBold : Font.Medium
                                         }
@@ -426,14 +433,14 @@ Popup {
 
                             Text {
                                 text: qsTr("Accent Color")
-                                color: settingsSheet.theme.onSurface
+                                color: settingsSheet.theme.textPrimary
                                 font.pixelSize: 14
                                 font.weight: Font.DemiBold
                             }
 
                             Text {
                                 text: qsTr("Subtly tints surfaces, borders, and controls across every view.")
-                                color: settingsSheet.theme.onSurfaceVariant
+                                color: settingsSheet.theme.textSecondary
                                 font.pixelSize: 12
                                 wrapMode: Text.WordWrap
                                 Layout.fillWidth: true
@@ -464,12 +471,12 @@ Popup {
                                         ? ThemeManager.systemSeedColor
                                         : (ThemeManager.effectiveDarkMode ? "#93d5b2" : "#2f5d46")
                                     border.width: 1
-                                    border.color: "#28000000"
+                                    border.color: settingsSheet.theme.swatchBorder
                                 }
 
                                 Text {
                                     text: qsTr("System accent")
-                                    color: active ? settingsSheet.theme.onPrimaryContainer : settingsSheet.theme.onSurface
+                                    color: active ? settingsSheet.theme.textOnPrimaryContainer : settingsSheet.theme.textPrimary
                                     font.pixelSize: 13
                                     font.weight: active ? Font.DemiBold : Font.Medium
                                     Layout.fillWidth: true
@@ -477,7 +484,7 @@ Popup {
 
                                 Text {
                                     text: ThemeManager.hasSystemAccent ? qsTr("Following OS") : qsTr("Forest Sage fallback")
-                                    color: active ? settingsSheet.theme.onPrimaryContainer : settingsSheet.theme.onSurfaceVariant
+                                    color: active ? settingsSheet.theme.textOnPrimaryContainer : settingsSheet.theme.textSecondary
                                     opacity: 0.85
                                     font.pixelSize: 11
                                 }
@@ -527,12 +534,12 @@ Popup {
                                             radius: 8
                                             color: ThemeManager.effectiveDarkMode ? modelData.darkSwatch : modelData.lightSwatch
                                             border.width: 1
-                                            border.color: "#28000000"
+                                            border.color: settingsSheet.theme.swatchBorder
                                         }
 
                                         Text {
                                             text: modelData.label
-                                            color: active ? settingsSheet.theme.onPrimaryContainer : settingsSheet.theme.onSurface
+                                            color: active ? settingsSheet.theme.textOnPrimaryContainer : settingsSheet.theme.textPrimary
                                             font.pixelSize: 12
                                             font.weight: active ? Font.DemiBold : Font.Medium
                                             elide: Text.ElideRight
@@ -589,7 +596,7 @@ Popup {
 
                         Text {
                             text: qsTr("Reading Paper Surface")
-                            color: settingsSheet.theme.onSurface
+                            color: settingsSheet.theme.textPrimary
                             font.pixelSize: 14
                             font.weight: Font.DemiBold
                         }
@@ -668,7 +675,7 @@ Popup {
 
                             Text {
                                 text: qsTr("Interface Style")
-                                color: settingsSheet.theme.onSurface
+                                color: settingsSheet.theme.textPrimary
                                 font.pixelSize: 14
                                 font.weight: Font.DemiBold
                             }
@@ -677,7 +684,7 @@ Popup {
                                 text: qsTr("Desktop: %1 · Active style: %2")
                                     .arg(ThemeManager.desktopEnvironment)
                                     .arg(ThemeManager.activeStyle)
-                                color: settingsSheet.theme.onSurfaceVariant
+                                color: settingsSheet.theme.textSecondary
                                 font.pixelSize: 12
                             }
                         }
@@ -706,7 +713,7 @@ Popup {
                                         id: styleChipLbl
                                         anchors.centerIn: parent
                                         text: modelData === "auto" ? qsTr("Auto") : modelData
-                                        color: selected ? settingsSheet.theme.onPrimaryContainer : settingsSheet.theme.onSurface
+                                        color: selected ? settingsSheet.theme.textOnPrimaryContainer : settingsSheet.theme.textPrimary
                                         font.pixelSize: 12
                                         font.weight: selected ? Font.DemiBold : Font.Medium
                                     }
@@ -766,7 +773,7 @@ Popup {
                                 anchors.fill: parent
                                 anchors.margins: 10
                                 text: qsTr("Restart Pustak Reader to apply the new interface style.")
-                                color: settingsSheet.theme.onPrimaryContainer
+                                color: settingsSheet.theme.textOnPrimaryContainer
                                 font.pixelSize: 12
                                 font.weight: Font.Medium
                                 wrapMode: Text.WordWrap
@@ -783,7 +790,7 @@ Popup {
 
                     Text {
                         text: qsTr("Reading Typeface")
-                        color: settingsSheet.theme.onSurface
+                        color: settingsSheet.theme.textPrimary
                         font.pixelSize: 14
                         font.weight: Font.DemiBold
                     }
@@ -819,7 +826,7 @@ Popup {
 
                                     Text {
                                         text: modelData.label
-                                        color: active ? settingsSheet.theme.onPrimaryContainer : settingsSheet.theme.onSurface
+                                        color: active ? settingsSheet.theme.textOnPrimaryContainer : settingsSheet.theme.textPrimary
                                         font.family: modelData.fam
                                         font.pixelSize: 14
                                         font.weight: Font.DemiBold
@@ -828,7 +835,7 @@ Popup {
 
                                     Text {
                                         text: "Aa"
-                                        color: active ? settingsSheet.theme.onPrimaryContainer : settingsSheet.theme.onSurfaceVariant
+                                        color: active ? settingsSheet.theme.textOnPrimaryContainer : settingsSheet.theme.textSecondary
                                         font.family: modelData.fam
                                         font.pixelSize: 16
                                     }
@@ -860,8 +867,8 @@ Popup {
 
                             RowLayout {
                                 Layout.fillWidth: true
-                                Text { text: qsTr("Font size"); color: settingsSheet.theme.onSurface; font.pixelSize: 13; font.weight: Font.Medium; Layout.fillWidth: true }
-                                Text { text: Math.round(Number(settingsSheet.settings.fontSize)) + "px"; color: settingsSheet.theme.onSurface; font.pixelSize: 13; font.weight: Font.DemiBold }
+                                Text { text: qsTr("Font size"); color: settingsSheet.theme.textPrimary; font.pixelSize: 13; font.weight: Font.Medium; Layout.fillWidth: true }
+                                Text { text: Math.round(Number(settingsSheet.settings.fontSize)) + "px"; color: settingsSheet.theme.textPrimary; font.pixelSize: 13; font.weight: Font.DemiBold }
                             }
 
                             Slider {
@@ -875,8 +882,8 @@ Popup {
 
                             RowLayout {
                                 Layout.fillWidth: true
-                                Text { text: qsTr("Line spacing"); color: settingsSheet.theme.onSurface; font.pixelSize: 13; font.weight: Font.Medium; Layout.fillWidth: true }
-                                Text { text: Number(settingsSheet.settings.lineHeight).toFixed(2); color: settingsSheet.theme.onSurface; font.pixelSize: 13; font.weight: Font.DemiBold }
+                                Text { text: qsTr("Line spacing"); color: settingsSheet.theme.textPrimary; font.pixelSize: 13; font.weight: Font.Medium; Layout.fillWidth: true }
+                                Text { text: Number(settingsSheet.settings.lineHeight).toFixed(2); color: settingsSheet.theme.textPrimary; font.pixelSize: 13; font.weight: Font.DemiBold }
                             }
 
                             Slider {
@@ -896,7 +903,7 @@ Popup {
 
                         Text {
                             text: qsTr("Text alignment")
-                            color: settingsSheet.theme.onSurface
+                            color: settingsSheet.theme.textPrimary
                             font.pixelSize: 14
                             font.weight: Font.DemiBold
                             Layout.fillWidth: true
@@ -930,7 +937,7 @@ Popup {
                                         Text {
                                             anchors.centerIn: parent
                                             text: modelData.label
-                                            color: sel ? settingsSheet.theme.onSecondaryContainer : settingsSheet.theme.onSurfaceVariant
+                                            color: sel ? settingsSheet.theme.textOnSecondaryContainer : settingsSheet.theme.textSecondary
                                             font.pixelSize: 12
                                             font.weight: sel ? Font.DemiBold : Font.Medium
                                         }
@@ -1031,7 +1038,7 @@ Popup {
                         Layout.fillWidth: true
                         spacing: 8
 
-                        Text { text: qsTr("Animation style"); color: settingsSheet.theme.onSurface; font.pixelSize: 14; font.weight: Font.DemiBold }
+                        Text { text: qsTr("Animation style"); color: settingsSheet.theme.textPrimary; font.pixelSize: 14; font.weight: Font.DemiBold }
 
                         RowLayout {
                             Layout.fillWidth: true
@@ -1056,7 +1063,7 @@ Popup {
                                     Text {
                                         anchors.centerIn: parent
                                         text: modelData.label
-                                        color: sel ? settingsSheet.theme.onPrimaryContainer : settingsSheet.theme.onSurface
+                                        color: sel ? settingsSheet.theme.textOnPrimaryContainer : settingsSheet.theme.textPrimary
                                         font.pixelSize: 12
                                         font.weight: sel ? Font.DemiBold : Font.Medium
                                     }
@@ -1076,7 +1083,7 @@ Popup {
                         Layout.fillWidth: true
                         spacing: 8
 
-                        Text { text: qsTr("Fixed page layout"); color: settingsSheet.theme.onSurface; font.pixelSize: 14; font.weight: Font.DemiBold }
+                        Text { text: qsTr("Fixed page layout"); color: settingsSheet.theme.textPrimary; font.pixelSize: 14; font.weight: Font.DemiBold }
 
                         RowLayout {
                             Layout.fillWidth: true
@@ -1100,7 +1107,7 @@ Popup {
                                     Text {
                                         anchors.centerIn: parent
                                         text: modelData.label
-                                        color: sel ? settingsSheet.theme.onPrimaryContainer : settingsSheet.theme.onSurface
+                                        color: sel ? settingsSheet.theme.textOnPrimaryContainer : settingsSheet.theme.textPrimary
                                         font.pixelSize: 12
                                         font.weight: sel ? Font.DemiBold : Font.Medium
                                     }
@@ -1119,7 +1126,7 @@ Popup {
                         Layout.fillWidth: true
                         spacing: 8
 
-                        Text { text: qsTr("Page margins"); color: settingsSheet.theme.onSurface; font.pixelSize: 14; font.weight: Font.DemiBold }
+                        Text { text: qsTr("Page margins"); color: settingsSheet.theme.textPrimary; font.pixelSize: 14; font.weight: Font.DemiBold }
 
                         RowLayout {
                             Layout.fillWidth: true
@@ -1144,7 +1151,7 @@ Popup {
                                     Text {
                                         anchors.centerIn: parent
                                         text: modelData.label
-                                        color: sel ? settingsSheet.theme.onPrimaryContainer : settingsSheet.theme.onSurface
+                                        color: sel ? settingsSheet.theme.textOnPrimaryContainer : settingsSheet.theme.textPrimary
                                         font.pixelSize: 12
                                         font.weight: sel ? Font.DemiBold : Font.Medium
                                     }
@@ -1163,7 +1170,7 @@ Popup {
                         Layout.fillWidth: true
                         spacing: 8
 
-                        Text { text: qsTr("Library books per row (small screen)"); color: settingsSheet.theme.onSurface; font.pixelSize: 14; font.weight: Font.DemiBold }
+                        Text { text: qsTr("Library books per row (small screen)"); color: settingsSheet.theme.textPrimary; font.pixelSize: 14; font.weight: Font.DemiBold }
 
                         RowLayout {
                             Layout.fillWidth: true
@@ -1184,7 +1191,7 @@ Popup {
                                     Text {
                                         anchors.centerIn: parent
                                         text: modelData === 1 ? qsTr("1 book") : qsTr("%1 books").arg(modelData)
-                                        color: sel ? settingsSheet.theme.onPrimaryContainer : settingsSheet.theme.onSurface
+                                        color: sel ? settingsSheet.theme.textOnPrimaryContainer : settingsSheet.theme.textPrimary
                                         font.pixelSize: 12
                                         font.weight: sel ? Font.DemiBold : Font.Medium
                                     }
@@ -1222,7 +1229,7 @@ Popup {
 
                             M3Icon {
                                 name: "shield"
-                                iconColor: settingsSheet.theme.onPrimaryContainer
+                                iconColor: settingsSheet.theme.textOnPrimaryContainer
                                 width: 20
                                 height: 20
                                 Layout.alignment: Qt.AlignTop
@@ -1235,7 +1242,7 @@ Popup {
 
                                 Text {
                                     text: qsTr("100% Offline — No audio leaves this device")
-                                    color: settingsSheet.theme.onPrimaryContainer
+                                    color: settingsSheet.theme.textOnPrimaryContainer
                                     font.pixelSize: 13
                                     font.weight: Font.DemiBold
                                     wrapMode: Text.WordWrap
@@ -1244,7 +1251,7 @@ Popup {
 
                                 Text {
                                     text: qsTr("Speech synthesis runs strictly on your device using Android / OS built-in TTS by default, or local Piper and Kokoro neural models. PDF pages use the built-in local text extractor.")
-                                    color: settingsSheet.theme.onPrimaryContainer
+                                    color: settingsSheet.theme.textOnPrimaryContainer
                                     opacity: 0.85
                                     font.pixelSize: 11
                                     lineHeight: 1.35
@@ -1262,7 +1269,7 @@ Popup {
 
                         Text {
                             text: qsTr("Voice Model")
-                            color: settingsSheet.theme.onSurface
+                            color: settingsSheet.theme.textPrimary
                             font.pixelSize: 14
                             font.weight: Font.DemiBold
                         }
@@ -1314,7 +1321,7 @@ Popup {
 
                                         Text {
                                             text: modelData.name
-                                            color: sel ? settingsSheet.theme.onSecondaryContainer : settingsSheet.theme.onSurface
+                                            color: sel ? settingsSheet.theme.textOnSecondaryContainer : settingsSheet.theme.textPrimary
                                             font.pixelSize: 13
                                             font.weight: Font.DemiBold
                                             elide: Text.ElideRight
@@ -1334,7 +1341,7 @@ Popup {
                                                 id: badgeLbl
                                                 anchors.centerIn: parent
                                                 text: modelData.badge
-                                                color: modelData.id === "system" ? settingsSheet.theme.onPrimary : settingsSheet.theme.onSurfaceVariant
+                                                color: modelData.id === "system" ? settingsSheet.theme.textOnPrimary : settingsSheet.theme.textSecondary
                                                 font.pixelSize: 10
                                                 font.weight: Font.DemiBold
                                             }
@@ -1356,7 +1363,7 @@ Popup {
                                     Text {
                                         width: parent.width
                                         text: modelData.desc
-                                        color: sel ? settingsSheet.theme.onSecondaryContainer : settingsSheet.theme.onSurfaceVariant
+                                        color: sel ? settingsSheet.theme.textOnSecondaryContainer : settingsSheet.theme.textSecondary
                                         opacity: 0.88
                                         font.pixelSize: 11
                                         lineHeight: 1.3
@@ -1428,7 +1435,7 @@ Popup {
                                         Text {
                                             Layout.fillWidth: true
                                             text: qsTr("Downloaded · Ready offline")
-                                            color: settingsSheet.theme.onSurface
+                                            color: settingsSheet.theme.textPrimary
                                             font.pixelSize: 12
                                             font.weight: Font.DemiBold
                                             wrapMode: Text.WordWrap
@@ -1436,7 +1443,7 @@ Popup {
                                         Text {
                                             Layout.fillWidth: true
                                             text: ttsManager.modelsRevision >= 0 ? ttsManager.modelFileName(settingsDownloadCard.activeEng, settingsDownloadCard.activeVoice) : ""
-                                            color: settingsSheet.theme.onSurfaceVariant
+                                            color: settingsSheet.theme.textSecondary
                                             font.pixelSize: 11
                                             elide: Text.ElideMiddle
                                         }
@@ -1449,7 +1456,7 @@ Popup {
                                         implicitHeight: 36
                                         radius: 18
                                         color: settingsSheet.theme.surfaceContainer
-                                        M3Icon { anchors.centerIn: parent; name: "trash"; iconColor: settingsSheet.theme.onSurfaceVariant; width: 15; height: 15 }
+                                        M3Icon { anchors.centerIn: parent; name: "trash"; iconColor: settingsSheet.theme.textSecondary; width: 15; height: 15 }
                                         MouseArea {
                                             anchors.fill: parent
                                             cursorShape: Qt.PointingHandCursor
@@ -1471,7 +1478,7 @@ Popup {
                                             Layout.fillWidth: true
                                             Layout.minimumWidth: 0
                                             text: ttsManager.downloadStatus.length > 0 ? ttsManager.downloadStatus : qsTr("Downloading model…")
-                                            color: settingsSheet.theme.onSurface
+                                            color: settingsSheet.theme.textPrimary
                                             font.pixelSize: 12
                                             font.weight: Font.DemiBold
                                             elide: Text.ElideRight
@@ -1487,7 +1494,7 @@ Popup {
                                                 id: settingsCancelDlTxt
                                                 anchors.centerIn: parent
                                                 text: qsTr("Cancel")
-                                                color: settingsSheet.theme.onSurfaceVariant
+                                                color: settingsSheet.theme.textSecondary
                                                 font.pixelSize: 11
                                                 font.weight: Font.DemiBold
                                             }
@@ -1523,7 +1530,7 @@ Popup {
                                     Text {
                                         width: parent.width
                                         text: qsTr("Offline model not downloaded (%1)").arg(ttsManager.modelSizeLabel(settingsDownloadCard.activeEng, settingsDownloadCard.activeVoice))
-                                        color: settingsSheet.theme.onSurface
+                                        color: settingsSheet.theme.textPrimary
                                         font.pixelSize: 12
                                         font.weight: Font.DemiBold
                                         wrapMode: Text.WordWrap
@@ -1532,7 +1539,7 @@ Popup {
                                     Text {
                                         width: parent.width
                                         text: qsTr("Download once to store locally on this device — runs 100% offline afterward.")
-                                        color: settingsSheet.theme.onSurfaceVariant
+                                        color: settingsSheet.theme.textSecondary
                                         font.pixelSize: 11
                                         wrapMode: Text.WordWrap
                                     }
@@ -1549,14 +1556,14 @@ Popup {
                                             spacing: 6
                                             M3Icon {
                                                 name: "download"
-                                                iconColor: settingsSheet.theme.onPrimary
+                                                iconColor: settingsSheet.theme.textOnPrimary
                                                 width: 15
                                                 height: 15
                                                 anchors.verticalCenter: parent.verticalCenter
                                             }
                                             Text {
                                                 text: qsTr("Download Model (%1)").arg(ttsManager.modelSizeLabel(settingsDownloadCard.activeEng, settingsDownloadCard.activeVoice))
-                                                color: settingsSheet.theme.onPrimary
+                                                color: settingsSheet.theme.textOnPrimary
                                                 font.pixelSize: 12
                                                 font.weight: Font.DemiBold
                                                 anchors.verticalCenter: parent.verticalCenter
@@ -1575,7 +1582,7 @@ Popup {
                                     visible: ttsManager.downloadError.length > 0 && !settingsDownloadCard.isDownloadingThis
                                     width: parent.width
                                     text: ttsManager.downloadError
-                                    color: "#dc2626"
+                                    color: settingsSheet.theme.textError
                                     font.pixelSize: 11
                                     wrapMode: Text.WordWrap
                                 }
@@ -1592,7 +1599,7 @@ Popup {
                             Layout.fillWidth: true
                             Text {
                                 text: qsTr("Reading speed")
-                                color: settingsSheet.theme.onSurface
+                                color: settingsSheet.theme.textPrimary
                                 font.pixelSize: 14
                                 font.weight: Font.DemiBold
                                 Layout.fillWidth: true
@@ -1620,13 +1627,13 @@ Popup {
 
                         RowLayout {
                             Layout.fillWidth: true
-                            Text { text: "0.75×"; color: settingsSheet.theme.onSurfaceVariant; font.pixelSize: 11 }
+                            Text { text: "0.75×"; color: settingsSheet.theme.textSecondary; font.pixelSize: 11 }
                             Item { Layout.fillWidth: true }
-                            Text { text: "1.0×"; color: settingsSheet.theme.onSurfaceVariant; font.pixelSize: 11 }
+                            Text { text: "1.0×"; color: settingsSheet.theme.textSecondary; font.pixelSize: 11 }
                             Item { Layout.fillWidth: true }
-                            Text { text: "1.5×"; color: settingsSheet.theme.onSurfaceVariant; font.pixelSize: 11 }
+                            Text { text: "1.5×"; color: settingsSheet.theme.textSecondary; font.pixelSize: 11 }
                             Item { Layout.fillWidth: true }
-                            Text { text: "2.0×"; color: settingsSheet.theme.onSurfaceVariant; font.pixelSize: 11 }
+                            Text { text: "2.0×"; color: settingsSheet.theme.textSecondary; font.pixelSize: 11 }
                         }
                     }
 
@@ -1711,7 +1718,7 @@ Popup {
 
                                         Text {
                                             text: modelData.heading
-                                            color: settingsSheet.theme.onSurface
+                                            color: settingsSheet.theme.textPrimary
                                             font.pixelSize: 14
                                             font.weight: Font.DemiBold
                                             Layout.fillWidth: true
@@ -1719,7 +1726,7 @@ Popup {
 
                                         Text {
                                             text: modelData.subtitle
-                                            color: settingsSheet.theme.onSurfaceVariant
+                                            color: settingsSheet.theme.textSecondary
                                             font.pixelSize: 12
                                             lineHeight: 1.3
                                             wrapMode: Text.WordWrap
@@ -1729,7 +1736,7 @@ Popup {
 
                                     M3Icon {
                                         name: "chevronRight"
-                                        iconColor: settingsSheet.theme.onSurfaceVariant
+                                        iconColor: settingsSheet.theme.textSecondary
                                         width: 16
                                         height: 16
                                     }

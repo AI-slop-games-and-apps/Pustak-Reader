@@ -20,21 +20,28 @@ QtObject {
     readonly property color surfaceHigh: ThemeManager.surfaceMutedColor
     readonly property color surfaceHighest: ThemeManager.surfaceHighestColor
 
-    readonly property color onSurface: ThemeManager.textPrimaryColor
-    readonly property color onSurfaceVariant: ThemeManager.textSecondaryColor
+    // NOTE: Avoid naming properties `onSurface`, `onPrimary`, `onPrimaryContainer`,
+    // or `onSecondaryContainer` in QML because their notify signals (`onSurfaceChanged`,
+    // etc.) collide with Qt 6's `on<Prop>Changed` signal-handler convention for
+    // `surface`, `primary`, `primaryContainer`, and `secondaryContainer`.
+    readonly property color textPrimary: ThemeManager.textPrimaryColor
+    readonly property color textSecondary: ThemeManager.textSecondaryColor
     readonly property color outline: ThemeManager.borderStrongColor
     readonly property color outlineVariant: ThemeManager.borderColor
+    readonly property color textError: ThemeManager.effectiveDarkMode ? "#f87171" : "#dc2626"
+    readonly property color textWarning: ThemeManager.effectiveDarkMode ? "#fbbf24" : "#d97706"
+    readonly property color swatchBorder: ThemeManager.effectiveDarkMode ? "#55ffffff" : "#33000000"
 
     // Active accent & tonal container ramp
     readonly property color primary: ThemeManager.accentColor
     readonly property color primaryPressed: ThemeManager.accentPressedColor
     readonly property color primaryTonal: ThemeManager.accentTonalColor
     readonly property color primaryBorder: ThemeManager.accentBorderColor
-    readonly property color onPrimary: ThemeManager.onAccentColor
+    readonly property color textOnPrimary: ThemeManager.onAccentColor
     readonly property color primaryContainer: ThemeManager.primaryContainerColor
-    readonly property color onPrimaryContainer: ThemeManager.onPrimaryContainerColor
+    readonly property color textOnPrimaryContainer: ThemeManager.onPrimaryContainerColor
     readonly property color secondaryContainer: ThemeManager.secondaryContainerColor
-    readonly property color onSecondaryContainer: ThemeManager.onSecondaryContainerColor
+    readonly property color textOnSecondaryContainer: ThemeManager.onSecondaryContainerColor
 
     // Preserved Reading Paper surfaces
     readonly property color paperBackground: {

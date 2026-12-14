@@ -2241,7 +2241,7 @@ export function BookReaderView({
                       type="button"
                       onClick={() => jumpToSearchMatch(activeMatchIdx - 1)}
                       aria-label="Previous search match"
-                      className="flex h-6 w-6 items-center justify-center rounded-full bg-[var(--m3-surface-container)] hover:bg-[var(--m3-surface-high)]"
+                      className="flex h-6 w-6 items-center justify-center rounded-full bg-[var(--m3-surface-container)] text-[var(--m3-on-surface)] hover:bg-[var(--m3-surface-high)]"
                     >
                       <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
@@ -2249,7 +2249,7 @@ export function BookReaderView({
                       type="button"
                       onClick={() => jumpToSearchMatch(activeMatchIdx + 1)}
                       aria-label="Next search match"
-                      className="flex h-6 w-6 items-center justify-center rounded-full bg-[var(--m3-surface-container)] hover:bg-[var(--m3-surface-high)]"
+                      className="flex h-6 w-6 items-center justify-center rounded-full bg-[var(--m3-surface-container)] text-[var(--m3-on-surface)] hover:bg-[var(--m3-surface-high)]"
                     >
                       <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
@@ -2890,9 +2890,9 @@ export function BookReaderView({
                 <div
                   role="region"
                   aria-label="Brightness controls"
-                  className="absolute bottom-14 left-1/2 z-40 w-60 -translate-x-1/2 sm:left-0 sm:translate-x-0 rounded-3xl border border-[var(--m3-outline-variant)] bg-[var(--m3-surface)] p-4 shadow-xl space-y-3"
+                  className="absolute bottom-14 left-1/2 z-40 w-60 -translate-x-1/2 sm:left-0 sm:translate-x-0 rounded-3xl border border-[var(--m3-outline-variant)] bg-[var(--m3-surface)] text-[var(--m3-on-surface)] p-4 shadow-xl space-y-3"
                 >
-                  <div className="flex items-center justify-between text-xs font-semibold">
+                  <div className="flex items-center justify-between text-xs font-semibold text-[var(--m3-on-surface)]">
                     <label htmlFor="reader-brightness-slider">Reading Brightness</label>
                     <span className="tabular-nums">{settings.brightness}%</span>
                   </div>
@@ -2933,7 +2933,7 @@ export function BookReaderView({
                       <span
                         className={`inline-block rounded-full transition-transform ${
                           effectiveDarkMode
-                            ? 'h-4 w-4 translate-x-5 bg-white shadow-xs'
+                            ? 'h-4 w-4 translate-x-5 bg-[var(--m3-on-primary)] shadow-xs'
                             : 'h-3 w-3 translate-x-1 bg-[var(--m3-outline)]'
                         }`}
                       />
@@ -2978,9 +2978,9 @@ export function BookReaderView({
                 <div
                   role="region"
                   aria-label="Zoom controls"
-                  className="absolute bottom-14 left-1/2 z-40 w-72 -translate-x-1/2 sm:left-0 sm:translate-x-0 rounded-3xl border border-[var(--m3-outline-variant)] bg-[var(--m3-surface)] p-4 shadow-xl space-y-3"
+                  className="absolute bottom-14 left-1/2 z-40 w-72 -translate-x-1/2 sm:left-0 sm:translate-x-0 rounded-3xl border border-[var(--m3-outline-variant)] bg-[var(--m3-surface)] text-[var(--m3-on-surface)] p-4 shadow-xl space-y-3"
                 >
-                  <div className="flex items-center justify-between text-xs font-semibold">
+                  <div className="flex items-center justify-between text-xs font-semibold text-[var(--m3-on-surface)]">
                     <label htmlFor="reader-zoom-slider">Page Zoom</label>
                     <div className="flex items-center gap-2">
                       <span className="tabular-nums">{zoomPercent}%</span>
@@ -3120,7 +3120,7 @@ export function BookReaderView({
               {isTtsAudioActive(ttsState.phase) && !ttsState.barVisible && (
                 <span
                   aria-hidden="true"
-                  className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-white ring-2 ring-[var(--m3-primary)] animate-pulse"
+                  className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-[var(--m3-on-primary)] ring-2 ring-[var(--m3-primary)] animate-pulse"
                 />
               )}
             </button>
@@ -3196,11 +3196,11 @@ export function BookReaderView({
         >
           <aside
             aria-label="Table of contents"
-            className="flex h-full w-full max-w-sm flex-col bg-[var(--m3-surface)] p-6 shadow-2xl border-r border-[var(--m3-outline-variant)]/60"
+            className="flex h-full w-full max-w-sm flex-col bg-[var(--m3-surface)] text-[var(--m3-on-surface)] p-6 shadow-2xl border-r border-[var(--m3-outline-variant)]/60"
           >
             <div className="flex items-center justify-between pb-4 border-b border-[var(--m3-outline-variant)]/50">
               <div>
-                <h2 className="text-lg font-semibold">Contents</h2>
+                <h2 className="text-lg font-semibold text-[var(--m3-on-surface)]">Contents</h2>
                 <p className="text-xs text-[var(--m3-on-surface-variant)] truncate">
                   {book.title}
                 </p>
@@ -3209,7 +3209,7 @@ export function BookReaderView({
                 type="button"
                 onClick={() => setShowToc(false)}
                 aria-label="Close table of contents"
-                className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full hover:bg-[var(--m3-surface-high)]"
+                className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-[var(--m3-on-surface-variant)] hover:bg-[var(--m3-surface-high)] hover:text-[var(--m3-on-surface)]"
               >
                 <X className="h-5 w-5" aria-hidden="true" />
               </button>
@@ -3257,11 +3257,11 @@ export function BookReaderView({
         >
           <aside
             aria-label="Book notes"
-            className="flex h-full w-full max-w-md flex-col bg-[var(--m3-surface)] shadow-2xl border-l border-[var(--m3-outline-variant)]/60"
+            className="flex h-full w-full max-w-md flex-col bg-[var(--m3-surface)] text-[var(--m3-on-surface)] shadow-2xl border-l border-[var(--m3-outline-variant)]/60"
           >
             <div className="flex items-center justify-between px-6 py-4 border-b border-[var(--m3-outline-variant)]/50">
               <div>
-                <h2 className="text-lg font-semibold">Notes (Separate Files)</h2>
+                <h2 className="text-lg font-semibold text-[var(--m3-on-surface)]">Notes (Separate Files)</h2>
                 <p className="text-xs text-[var(--m3-on-surface-variant)]">
                   Each note is kept as its own standalone Markdown (.md) file
                 </p>
@@ -3270,7 +3270,7 @@ export function BookReaderView({
                 type="button"
                 onClick={() => setShowNotesDrawer(false)}
                 aria-label="Close notes panel"
-                className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full hover:bg-[var(--m3-surface-high)]"
+                className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-[var(--m3-on-surface-variant)] hover:bg-[var(--m3-surface-high)] hover:text-[var(--m3-on-surface)]"
               >
                 <X className="h-5 w-5" aria-hidden="true" />
               </button>

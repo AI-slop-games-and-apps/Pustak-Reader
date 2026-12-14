@@ -83,7 +83,7 @@ Item {
 
                 Text {
                     text: qsTr("BOOK FORMAT")
-                    color: libraryRoot.theme.onSurfaceVariant
+                    color: libraryRoot.theme.textSecondary
                     font.pixelSize: 11
                     font.weight: Font.DemiBold
                     font.letterSpacing: 0.8
@@ -121,7 +121,7 @@ Item {
                                 Text {
                                     anchors.centerIn: parent
                                     text: modelData.label
-                                    color: selected ? libraryRoot.theme.onSecondaryContainer : libraryRoot.theme.onSurfaceVariant
+                                    color: selected ? libraryRoot.theme.textOnSecondaryContainer : libraryRoot.theme.textSecondary
                                     font.pixelSize: 12
                                     font.weight: selected ? Font.DemiBold : Font.Medium
                                 }
@@ -144,7 +144,7 @@ Item {
 
                 Text {
                     text: qsTr("BOOKS PER ROW")
-                    color: libraryRoot.theme.onSurfaceVariant
+                    color: libraryRoot.theme.textSecondary
                     font.pixelSize: 11
                     font.weight: Font.DemiBold
                     font.letterSpacing: 0.8
@@ -177,7 +177,7 @@ Item {
                                 Text {
                                     anchors.centerIn: parent
                                     text: String(modelData)
-                                    color: selected ? libraryRoot.theme.onSecondaryContainer : libraryRoot.theme.onSurfaceVariant
+                                    color: selected ? libraryRoot.theme.textOnSecondaryContainer : libraryRoot.theme.textSecondary
                                     font.pixelSize: 13
                                     font.weight: selected ? Font.DemiBold : Font.Medium
                                 }
@@ -214,7 +214,7 @@ Item {
 
                 Text {
                     text: qsTr("Your Library")
-                    color: libraryRoot.theme.onSurface
+                    color: libraryRoot.theme.textPrimary
                     font.pixelSize: libraryRoot.isMobile ? 24 : 30
                     font.weight: Font.DemiBold
                 }
@@ -223,7 +223,7 @@ Item {
                     text: libraryRoot.isMobile
                         ? (bookManager.totalCount === 1 ? qsTr("1 volume") : qsTr("%1 volumes").arg(bookManager.totalCount))
                         : qsTr("%1 volumes · Supports EPUB, MOBI, and PDF · %2").arg(bookManager.totalCount).arg(bookManager.storagePolicyDescription)
-                    color: libraryRoot.theme.onSurfaceVariant
+                    color: libraryRoot.theme.textSecondary
                     font.pixelSize: libraryRoot.isMobile ? 12 : 13
                     wrapMode: Text.WordWrap
                     Layout.fillWidth: true
@@ -247,8 +247,8 @@ Item {
                         anchors.centerIn: parent
                         name: "search"
                         iconColor: (libraryRoot.mobileSearchOpen || libraryRoot.searchQuery.length > 0)
-                            ? libraryRoot.theme.onSecondaryContainer
-                            : libraryRoot.theme.onSurface
+                            ? libraryRoot.theme.textOnSecondaryContainer
+                            : libraryRoot.theme.textPrimary
                     }
 
                     MouseArea {
@@ -266,7 +266,7 @@ Item {
                     M3Icon {
                         anchors.centerIn: parent
                         name: "addBook"
-                        iconColor: libraryRoot.theme.onPrimary
+                        iconColor: libraryRoot.theme.textOnPrimary
                     }
 
                     MouseArea {
@@ -284,7 +284,7 @@ Item {
                     M3Icon {
                         anchors.centerIn: parent
                         name: "grid"
-                        iconColor: viewModePopup.visible ? libraryRoot.theme.onSecondaryContainer : libraryRoot.theme.onSurface
+                        iconColor: viewModePopup.visible ? libraryRoot.theme.textOnSecondaryContainer : libraryRoot.theme.textPrimary
                     }
 
                     MouseArea {
@@ -309,7 +309,7 @@ Item {
 
                     M3Icon {
                         name: "addBook"
-                        iconColor: libraryRoot.theme.onPrimary
+                        iconColor: libraryRoot.theme.textOnPrimary
                         width: 18
                         height: 18
                         anchors.verticalCenter: parent.verticalCenter
@@ -317,7 +317,7 @@ Item {
 
                     Text {
                         text: qsTr("Load Book")
-                        color: libraryRoot.theme.onPrimary
+                        color: libraryRoot.theme.textOnPrimary
                         font.pixelSize: 14
                         font.weight: Font.DemiBold
                         anchors.verticalCenter: parent.verticalCenter
@@ -354,7 +354,7 @@ Item {
 
                     M3Icon {
                         name: "search"
-                        iconColor: libraryRoot.theme.onSurfaceVariant
+                        iconColor: libraryRoot.theme.textSecondary
                         width: 17
                         height: 17
                     }
@@ -362,7 +362,9 @@ Item {
                     TextInput {
                         id: searchField
                         Layout.fillWidth: true
-                        color: libraryRoot.theme.onSurface
+                        color: libraryRoot.theme.textPrimary
+                        selectionColor: libraryRoot.theme.primary
+                        selectedTextColor: libraryRoot.theme.textOnPrimary
                         font.pixelSize: 14
                         clip: true
                         text: libraryRoot.searchQuery
@@ -371,7 +373,7 @@ Item {
                         Text {
                             visible: searchField.text.length === 0
                             text: qsTr("Search titles or authors")
-                            color: libraryRoot.theme.onSurfaceVariant
+                            color: libraryRoot.theme.textSecondary
                             opacity: 0.75
                             font.pixelSize: 14
                             anchors.verticalCenter: parent.verticalCenter
@@ -386,7 +388,7 @@ Item {
                         M3Icon {
                             anchors.centerIn: parent
                             name: "close"
-                            iconColor: libraryRoot.theme.onSurfaceVariant
+                            iconColor: libraryRoot.theme.textSecondary
                             width: 15
                             height: 15
                         }
@@ -433,7 +435,7 @@ Item {
                             Text {
                                 anchors.centerIn: parent
                                 text: modelData.label
-                                color: selected ? libraryRoot.theme.onSecondaryContainer : libraryRoot.theme.onSurfaceVariant
+                                color: selected ? libraryRoot.theme.textOnSecondaryContainer : libraryRoot.theme.textSecondary
                                 font.pixelSize: 13
                                 font.weight: selected ? Font.DemiBold : Font.Medium
                             }
@@ -457,7 +459,7 @@ Item {
             radius: 16
             color: libraryRoot.theme.surfaceHigh
             border.width: 1
-            border.color: "#c85a4a"
+            border.color: libraryRoot.theme.textError
 
             RowLayout {
                 id: errRow
@@ -470,7 +472,7 @@ Item {
 
                 Text {
                     text: libraryRoot.importErrorText
-                    color: libraryRoot.theme.onSurface
+                    color: libraryRoot.theme.textPrimary
                     font.pixelSize: 13
                     wrapMode: Text.WordWrap
                     Layout.fillWidth: true
@@ -482,7 +484,7 @@ Item {
                     M3Icon {
                         anchors.centerIn: parent
                         name: "close"
-                        iconColor: libraryRoot.theme.onSurfaceVariant
+                        iconColor: libraryRoot.theme.textSecondary
                         width: 16
                         height: 16
                     }
@@ -512,7 +514,7 @@ Item {
 
                 Text {
                     text: qsTr("Removed \"%1\"").arg(libraryRoot.undoBookTitle)
-                    color: libraryRoot.theme.onSurface
+                    color: libraryRoot.theme.textPrimary
                     font.pixelSize: 13
                     elide: Text.ElideRight
                     Layout.fillWidth: true
@@ -528,7 +530,7 @@ Item {
                         id: undoLbl
                         anchors.centerIn: parent
                         text: qsTr("Undo")
-                        color: libraryRoot.theme.onPrimaryContainer
+                        color: libraryRoot.theme.textOnPrimaryContainer
                         font.pixelSize: 12
                         font.weight: Font.DemiBold
                     }
@@ -545,7 +547,7 @@ Item {
                     M3Icon {
                         anchors.centerIn: parent
                         name: "close"
-                        iconColor: libraryRoot.theme.onSurfaceVariant
+                        iconColor: libraryRoot.theme.textSecondary
                         width: 16
                         height: 16
                     }
@@ -718,7 +720,7 @@ Item {
 
                             Text {
                                 text: model.title
-                                color: libraryRoot.theme.onSurface
+                                color: libraryRoot.theme.textPrimary
                                 font.pixelSize: bookGrid.ultraCompact ? 11 : (bookGrid.compactCard ? 13 : 15)
                                 font.weight: Font.DemiBold
                                 elide: Text.ElideRight
@@ -730,7 +732,7 @@ Item {
                                 text: model.format.toUpperCase()
                                     + (model.fileSizeLabel.length > 0 ? (" · " + model.fileSizeLabel) : "")
                                     + " · " + qsTr("%1 pages").arg(model.totalPages)
-                                color: libraryRoot.theme.onSurfaceVariant
+                                color: libraryRoot.theme.textSecondary
                                 font.pixelSize: 11
                                 elide: Text.ElideRight
                                 Layout.fillWidth: true
@@ -746,13 +748,13 @@ Item {
                                     Layout.fillWidth: true
                                     Text {
                                         text: qsTr("Progress")
-                                        color: libraryRoot.theme.onSurfaceVariant
+                                        color: libraryRoot.theme.textSecondary
                                         font.pixelSize: 11
                                         Layout.fillWidth: true
                                     }
                                     Text {
                                         text: model.progressPercent + "%"
-                                        color: libraryRoot.theme.onSurfaceVariant
+                                        color: libraryRoot.theme.textSecondary
                                         font.pixelSize: 11
                                     }
                                 }
@@ -787,7 +789,7 @@ Item {
                                     Text {
                                         anchors.centerIn: parent
                                         text: model.currentPage > 0 ? qsTr("Continue") : qsTr("Read")
-                                        color: libraryRoot.theme.onSecondaryContainer
+                                        color: libraryRoot.theme.textOnSecondaryContainer
                                         font.pixelSize: bookGrid.compactCard ? 12 : 13
                                         font.weight: Font.DemiBold
                                     }
@@ -808,7 +810,7 @@ Item {
                                     M3Icon {
                                         anchors.centerIn: parent
                                         name: "trash"
-                                        iconColor: libraryRoot.theme.onSurfaceVariant
+                                        iconColor: libraryRoot.theme.textSecondary
                                         width: 17
                                         height: 17
                                     }
@@ -866,7 +868,7 @@ Item {
                     M3Icon {
                         anchors.centerIn: parent
                         name: "book"
-                        iconColor: libraryRoot.theme.onPrimaryContainer
+                        iconColor: libraryRoot.theme.textOnPrimaryContainer
                         width: 28
                         height: 28
                     }
@@ -874,7 +876,7 @@ Item {
 
                 Text {
                     text: qsTr("Your shelf is ready")
-                    color: libraryRoot.theme.onSurface
+                    color: libraryRoot.theme.textPrimary
                     font.pixelSize: 18
                     font.weight: Font.DemiBold
                     horizontalAlignment: Text.AlignHCenter
@@ -883,7 +885,7 @@ Item {
 
                 Text {
                     text: qsTr("Load an EPUB, MOBI, or PDF file from your device. %1").arg(bookManager.storagePolicyDescription)
-                    color: libraryRoot.theme.onSurfaceVariant
+                    color: libraryRoot.theme.textSecondary
                     font.pixelSize: 13
                     lineHeight: 1.4
                     wrapMode: Text.WordWrap
@@ -905,7 +907,7 @@ Item {
 
                         M3Icon {
                             name: "addBook"
-                            iconColor: libraryRoot.theme.onPrimary
+                            iconColor: libraryRoot.theme.textOnPrimary
                             width: 18
                             height: 18
                             anchors.verticalCenter: parent.verticalCenter
@@ -913,7 +915,7 @@ Item {
 
                         Text {
                             text: qsTr("Load Book")
-                            color: libraryRoot.theme.onPrimary
+                            color: libraryRoot.theme.textOnPrimary
                             font.pixelSize: 14
                             font.weight: Font.DemiBold
                             anchors.verticalCenter: parent.verticalCenter
@@ -937,7 +939,7 @@ Item {
 
                 Text {
                     text: qsTr("No matching books")
-                    color: libraryRoot.theme.onSurface
+                    color: libraryRoot.theme.textPrimary
                     font.pixelSize: 17
                     font.weight: Font.DemiBold
                     horizontalAlignment: Text.AlignHCenter
@@ -946,7 +948,7 @@ Item {
 
                 Text {
                     text: qsTr("Try clearing your search query or switching the book format filter back to All.")
-                    color: libraryRoot.theme.onSurfaceVariant
+                    color: libraryRoot.theme.textSecondary
                     font.pixelSize: 13
                     wrapMode: Text.WordWrap
                     horizontalAlignment: Text.AlignHCenter
@@ -964,7 +966,7 @@ Item {
                         id: resetFilterLbl
                         anchors.centerIn: parent
                         text: qsTr("Reset Filters")
-                        color: libraryRoot.theme.onSecondaryContainer
+                        color: libraryRoot.theme.textOnSecondaryContainer
                         font.pixelSize: 13
                         font.weight: Font.DemiBold
                     }

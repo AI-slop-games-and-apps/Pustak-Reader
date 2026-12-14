@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Controls.Material
 import QtQuick.Layouts
 import PustakReader
 
@@ -9,6 +10,12 @@ Item {
     required property var settings
     property var book
     property bool twoPageMode: false
+
+    Material.theme: theme.darkMode ? Material.Dark : Material.Light
+    Material.primary: theme.primary
+    Material.accent: theme.primary
+    Material.background: theme.surface
+    Material.foreground: theme.textPrimary
 
     property int directPdfPageCount: (book && book.format === "pdf" && bookManager.directPdfSupported)
         ? bookManager.pdfPageCount(book.bookId)
@@ -1251,7 +1258,7 @@ Item {
 
                 Text {
                     text: qsTr("Highlight Color")
-                    color: readerRoot.theme.onSurface
+                    color: readerRoot.theme.textPrimary
                     font.pixelSize: 13
                     font.weight: Font.DemiBold
                     Layout.fillWidth: true
@@ -1268,7 +1275,7 @@ Item {
                         id: turnOffHlTxt
                         anchors.centerIn: parent
                         text: qsTr("Turn off")
-                        color: readerRoot.theme.onSurfaceVariant
+                        color: readerRoot.theme.textSecondary
                         font.pixelSize: 11
                         font.weight: Font.Medium
                     }
@@ -1316,13 +1323,13 @@ Item {
                                 radius: 14
                                 color: modelData.hex
                                 border.width: isSelected ? 2.5 : 1
-                                border.color: isSelected ? readerRoot.theme.onSurface : "#33000000"
+                                border.color: isSelected ? readerRoot.theme.textPrimary : readerRoot.theme.swatchBorder
                             }
 
                             Text {
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 text: modelData.label
-                                color: isSelected ? readerRoot.theme.onSecondaryContainer : readerRoot.theme.onSurfaceVariant
+                                color: isSelected ? readerRoot.theme.textOnSecondaryContainer : readerRoot.theme.textSecondary
                                 font.pixelSize: 11
                                 font.weight: isSelected ? Font.DemiBold : Font.Medium
                             }
@@ -1351,7 +1358,7 @@ Item {
             Text {
                 Layout.fillWidth: true
                 text: qsTr("Pick a color, then long-press any word to highlight and slide the handles.")
-                color: readerRoot.theme.onSurfaceVariant
+                color: readerRoot.theme.textSecondary
                 font.pixelSize: 11
                 wrapMode: Text.WordWrap
             }
@@ -1380,14 +1387,14 @@ Item {
 
             Text {
                 text: qsTr("New Standalone Note (.md)")
-                color: readerRoot.theme.onSurface
+                color: readerRoot.theme.textPrimary
                 font.pixelSize: 17
                 font.weight: Font.DemiBold
             }
 
             Text {
                 text: qsTr("Saved as its own Markdown file linked to Page %1.").arg(readerRoot.noteTargetPage + 1)
-                color: readerRoot.theme.onSurfaceVariant
+                color: readerRoot.theme.textSecondary
                 font.pixelSize: 12
             }
 
@@ -1407,7 +1414,7 @@ Item {
                     Text {
                         Layout.fillWidth: true
                         text: "“" + readerRoot.noteQuoteDraft + "”"
-                        color: readerRoot.theme.onSurfaceVariant
+                        color: readerRoot.theme.textSecondary
                         font.pixelSize: 12
                         font.italic: true
                         wrapMode: Text.WordWrap
@@ -1423,7 +1430,7 @@ Item {
                         M3Icon {
                             anchors.centerIn: parent
                             name: "close"
-                            iconColor: readerRoot.theme.onSurfaceVariant
+                            iconColor: readerRoot.theme.textSecondary
                             width: 13
                             height: 13
                         }
@@ -1448,12 +1455,14 @@ Item {
                     id: noteInput
                     anchors.fill: parent
                     anchors.margins: 8
-                    color: readerRoot.theme.onSurface
+                    color: readerRoot.theme.textPrimary
+                    selectionColor: readerRoot.theme.primary
+                    selectedTextColor: readerRoot.theme.textOnPrimary
                     font.pixelSize: 14
                     wrapMode: TextEdit.WordWrap
                     background: Item {}
                     placeholderText: qsTr("Write your note for this page...")
-                    placeholderTextColor: readerRoot.theme.onSurfaceVariant
+                    placeholderTextColor: readerRoot.theme.textSecondary
                 }
             }
 
@@ -1469,7 +1478,7 @@ Item {
                     Text {
                         anchors.centerIn: parent
                         text: qsTr("Cancel")
-                        color: readerRoot.theme.onSurface
+                        color: readerRoot.theme.textPrimary
                         font.pixelSize: 13
                     }
                     MouseArea {
@@ -1489,7 +1498,7 @@ Item {
                     Text {
                         anchors.centerIn: parent
                         text: qsTr("Save .md")
-                        color: readerRoot.theme.onPrimary
+                        color: readerRoot.theme.textOnPrimary
                         font.pixelSize: 13
                         font.weight: Font.DemiBold
                     }
@@ -1541,14 +1550,14 @@ Item {
                 Layout.fillWidth: true
                 Text {
                     text: qsTr("Reading brightness")
-                    color: readerRoot.theme.onSurface
+                    color: readerRoot.theme.textPrimary
                     font.pixelSize: 13
                     font.weight: Font.DemiBold
                     Layout.fillWidth: true
                 }
                 Text {
                     text: Math.round(Number(readerRoot.settings.brightness) * 100) + "%"
-                    color: readerRoot.theme.onSurfaceVariant
+                    color: readerRoot.theme.textSecondary
                     font.pixelSize: 13
                 }
             }
@@ -1574,14 +1583,14 @@ Item {
 
                 M3Icon {
                     name: readerRoot.theme.darkMode ? "moon" : "sun"
-                    iconColor: readerRoot.theme.darkMode ? readerRoot.theme.primary : readerRoot.theme.onSurfaceVariant
+                    iconColor: readerRoot.theme.darkMode ? readerRoot.theme.primary : readerRoot.theme.textSecondary
                     width: 16
                     height: 16
                 }
 
                 Text {
                     text: qsTr("Night mode")
-                    color: readerRoot.theme.onSurface
+                    color: readerRoot.theme.textPrimary
                     font.pixelSize: 13
                     font.weight: Font.Medium
                     Layout.fillWidth: true
@@ -1604,7 +1613,7 @@ Item {
                         radius: width / 2
                         anchors.verticalCenter: parent.verticalCenter
                         x: readerRoot.theme.darkMode ? (parent.width - width - 4) : 5
-                        color: readerRoot.theme.darkMode ? "#ffffff" : readerRoot.theme.outline
+                        color: readerRoot.theme.darkMode ? readerRoot.theme.textOnPrimary : readerRoot.theme.outline
 
                         Behavior on x { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
                         Behavior on width { NumberAnimation { duration: 150 } }
@@ -1648,7 +1657,7 @@ Item {
 
                 Text {
                     text: qsTr("Page zoom")
-                    color: readerRoot.theme.onSurface
+                    color: readerRoot.theme.textPrimary
                     font.pixelSize: 13
                     font.weight: Font.DemiBold
                     Layout.fillWidth: true
@@ -1665,7 +1674,7 @@ Item {
                         id: resetZoomText
                         anchors.centerIn: parent
                         text: qsTr("Reset")
-                        color: readerRoot.theme.onSecondaryContainer
+                        color: readerRoot.theme.textOnSecondaryContainer
                         font.pixelSize: 11
                         font.weight: Font.DemiBold
                     }
@@ -1700,7 +1709,7 @@ Item {
                     M3Icon {
                         anchors.centerIn: parent
                         name: "minus"
-                        iconColor: readerRoot.theme.onSurface
+                        iconColor: readerRoot.theme.textPrimary
                         width: 16
                         height: 16
                     }
@@ -1732,7 +1741,7 @@ Item {
                     M3Icon {
                         anchors.centerIn: parent
                         name: "plus"
-                        iconColor: readerRoot.theme.onSurface
+                        iconColor: readerRoot.theme.textPrimary
                         width: 16
                         height: 16
                     }
@@ -1764,7 +1773,7 @@ Item {
                         spacing: 6
                         M3Icon {
                             name: readerRoot.pdfPositionLocked ? "lock" : "unlock"
-                            iconColor: readerRoot.pdfPositionLocked ? readerRoot.theme.onPrimaryContainer : readerRoot.theme.onSurface
+                            iconColor: readerRoot.pdfPositionLocked ? readerRoot.theme.textOnPrimaryContainer : readerRoot.theme.textPrimary
                             width: 15
                             height: 15
                             anchors.verticalCenter: parent.verticalCenter
@@ -1773,7 +1782,7 @@ Item {
                             text: readerRoot.pdfPositionLocked
                                 ? qsTr("Position locked for all pages")
                                 : qsTr("Lock zoom & position for all pages")
-                            color: readerRoot.pdfPositionLocked ? readerRoot.theme.onPrimaryContainer : readerRoot.theme.onSurface
+                            color: readerRoot.pdfPositionLocked ? readerRoot.theme.textOnPrimaryContainer : readerRoot.theme.textPrimary
                             font.pixelSize: 12
                             font.weight: readerRoot.pdfPositionLocked ? Font.DemiBold : Font.Medium
                             anchors.verticalCenter: parent.verticalCenter
@@ -1792,7 +1801,7 @@ Item {
                     text: readerRoot.pdfPositionLocked
                         ? qsTr("Swipe left or right to turn pages with this saved framing.")
                         : qsTr("Pinch to zoom · Drag to position · Tap Lock to save for all pages.")
-                    color: readerRoot.theme.onSurfaceVariant
+                    color: readerRoot.theme.textSecondary
                     font.pixelSize: 11
                     wrapMode: Text.WordWrap
                     horizontalAlignment: Text.AlignHCenter
@@ -1841,7 +1850,7 @@ Item {
 
                 Text {
                     text: qsTr("Bookmarks (%1)").arg(readerRoot.bookBookmarks ? readerRoot.bookBookmarks.length : 0)
-                    color: readerRoot.theme.onSurface
+                    color: readerRoot.theme.textPrimary
                     font.pixelSize: 13
                     font.weight: Font.DemiBold
                     Layout.fillWidth: true
@@ -1856,7 +1865,7 @@ Item {
                     M3Icon {
                         anchors.centerIn: parent
                         name: "close"
-                        iconColor: readerRoot.theme.onSurfaceVariant
+                        iconColor: readerRoot.theme.textSecondary
                         width: 14
                         height: 14
                     }
@@ -1889,7 +1898,7 @@ Item {
                     Text {
                         Layout.fillWidth: true
                         text: qsTr("No bookmarks yet. Tap the bookmark icon to save any page.")
-                        color: readerRoot.theme.onSurfaceVariant
+                        color: readerRoot.theme.textSecondary
                         font.pixelSize: 12
                         wrapMode: Text.WordWrap
                         horizontalAlignment: Text.AlignHCenter
@@ -1908,14 +1917,14 @@ Item {
                             spacing: 6
                             M3Icon {
                                 name: "bookmark"
-                                iconColor: readerRoot.theme.onPrimary
+                                iconColor: readerRoot.theme.textOnPrimary
                                 width: 14
                                 height: 14
                                 anchors.verticalCenter: parent.verticalCenter
                             }
                             Text {
                                 text: qsTr("Bookmark page %1").arg(readerRoot.currentPage + 1)
-                                color: readerRoot.theme.onPrimary
+                                color: readerRoot.theme.textOnPrimary
                                 font.pixelSize: 12
                                 font.weight: Font.DemiBold
                                 anchors.verticalCenter: parent.verticalCenter
@@ -1975,7 +1984,7 @@ Item {
                                 id: bmPageLabel
                                 anchors.centerIn: parent
                                 text: qsTr("P. %1").arg(Number(bmRow.modelData.pageNumber) + 1)
-                                color: bmRow.isCurrent ? readerRoot.theme.onPrimary : readerRoot.theme.onSurface
+                                color: bmRow.isCurrent ? readerRoot.theme.textOnPrimary : readerRoot.theme.textPrimary
                                 font.pixelSize: 11
                                 font.weight: Font.DemiBold
                             }
@@ -2008,7 +2017,9 @@ Item {
                                 anchors.leftMargin: 8
                                 anchors.rightMargin: 8
                                 verticalAlignment: TextInput.AlignVCenter
-                                color: readerRoot.theme.onSurface
+                                color: readerRoot.theme.textPrimary
+                                selectionColor: readerRoot.theme.primary
+                                selectedTextColor: readerRoot.theme.textOnPrimary
                                 font.pixelSize: 12
                                 clip: true
                                 selectByMouse: true
@@ -2034,7 +2045,7 @@ Item {
                                     anchors.fill: parent
                                     verticalAlignment: Text.AlignVCenter
                                     text: qsTr("Add note…")
-                                    color: readerRoot.theme.onSurfaceVariant
+                                    color: readerRoot.theme.textSecondary
                                     opacity: 0.65
                                     font.pixelSize: 12
                                     visible: bmLabelInput.text.length === 0
@@ -2067,7 +2078,7 @@ Item {
                             M3Icon {
                                 anchors.centerIn: parent
                                 name: bmRow.isEditing ? "check" : "edit"
-                                iconColor: bmRow.isEditing ? readerRoot.theme.onPrimary : readerRoot.theme.onSurfaceVariant
+                                iconColor: bmRow.isEditing ? readerRoot.theme.textOnPrimary : readerRoot.theme.textSecondary
                                 width: 14
                                 height: 14
                             }
@@ -2101,7 +2112,7 @@ Item {
                             M3Icon {
                                 anchors.centerIn: parent
                                 name: "trash"
-                                iconColor: readerRoot.theme.onSurfaceVariant
+                                iconColor: readerRoot.theme.textSecondary
                                 width: 14
                                 height: 14
                             }
@@ -2138,14 +2149,14 @@ Item {
                     spacing: 6
                     M3Icon {
                         name: "bookmark"
-                        iconColor: readerRoot.theme.onSurface
+                        iconColor: readerRoot.theme.textPrimary
                         width: 14
                         height: 14
                         anchors.verticalCenter: parent.verticalCenter
                     }
                     Text {
                         text: qsTr("Bookmark current page (%1)").arg(readerRoot.currentPage + 1)
-                        color: readerRoot.theme.onSurface
+                        color: readerRoot.theme.textPrimary
                         font.pixelSize: 12
                         font.weight: Font.Medium
                         anchors.verticalCenter: parent.verticalCenter
@@ -2192,7 +2203,7 @@ Item {
                 Layout.fillWidth: true
                 Text {
                     text: qsTr("Search & Go to Page")
-                    color: readerRoot.theme.onSurface
+                    color: readerRoot.theme.textPrimary
                     font.pixelSize: 13
                     font.weight: Font.DemiBold
                     Layout.fillWidth: true
@@ -2205,7 +2216,7 @@ Item {
                     M3Icon {
                         anchors.centerIn: parent
                         name: "close"
-                        iconColor: readerRoot.theme.onSurfaceVariant
+                        iconColor: readerRoot.theme.textSecondary
                         width: 15
                         height: 15
                     }
@@ -2234,7 +2245,7 @@ Item {
 
                     M3Icon {
                         name: "search"
-                        iconColor: readerRoot.theme.onSurfaceVariant
+                        iconColor: readerRoot.theme.textSecondary
                         width: 16
                         height: 16
                     }
@@ -2243,7 +2254,9 @@ Item {
                         id: searchMenuField
                         Layout.fillWidth: true
                         text: readerRoot.searchQuery
-                        color: readerRoot.theme.onSurface
+                        color: readerRoot.theme.textPrimary
+                        selectionColor: readerRoot.theme.primary
+                        selectedTextColor: readerRoot.theme.textOnPrimary
                         font.pixelSize: 13
                         verticalAlignment: TextInput.AlignVCenter
                         clip: true
@@ -2255,7 +2268,7 @@ Item {
                             anchors.fill: parent
                             verticalAlignment: Text.AlignVCenter
                             text: qsTr("Search for a word…")
-                            color: readerRoot.theme.onSurfaceVariant
+                            color: readerRoot.theme.textSecondary
                             opacity: 0.72
                             font.pixelSize: 13
                             visible: searchMenuField.text.length === 0
@@ -2271,7 +2284,7 @@ Item {
                         M3Icon {
                             anchors.centerIn: parent
                             name: "close"
-                            iconColor: readerRoot.theme.onSurfaceVariant
+                            iconColor: readerRoot.theme.textSecondary
                             width: 13
                             height: 13
                         }
@@ -2296,7 +2309,7 @@ Item {
                         Text {
                             anchors.centerIn: parent
                             text: qsTr("Find")
-                            color: readerRoot.theme.onPrimary
+                            color: readerRoot.theme.textOnPrimary
                             font.pixelSize: 12
                             font.weight: Font.DemiBold
                         }
@@ -2322,7 +2335,7 @@ Item {
                         text: readerRoot.searchMatches.length > 0
                             ? qsTr("%1 matching pages").arg(readerRoot.searchMatches.length)
                             : qsTr("No matches for \"%1\"").arg(readerRoot.submittedSearchQuery)
-                        color: readerRoot.theme.onSurfaceVariant
+                        color: readerRoot.theme.textSecondary
                         font.pixelSize: 11
                         elide: Text.ElideRight
                     }
@@ -2332,20 +2345,20 @@ Item {
                         spacing: 4
                         Text {
                             text: (readerRoot.activeSearchMatchIndex + 1) + "/" + readerRoot.searchMatches.length
-                            color: readerRoot.theme.onSurfaceVariant
+                            color: readerRoot.theme.textSecondary
                             font.pixelSize: 11
                             anchors.verticalCenter: parent.verticalCenter
                         }
                         Rectangle {
                             width: 24; height: 24; radius: 12
                             color: readerRoot.theme.surfaceLow
-                            M3Icon { anchors.centerIn: parent; name: "chevronLeft"; iconColor: readerRoot.theme.onSurface; width: 13; height: 13 }
+                            M3Icon { anchors.centerIn: parent; name: "chevronLeft"; iconColor: readerRoot.theme.textPrimary; width: 13; height: 13 }
                             MouseArea { anchors.fill: parent; onClicked: readerRoot.jumpToSearchMatch(readerRoot.activeSearchMatchIndex - 1) }
                         }
                         Rectangle {
                             width: 24; height: 24; radius: 12
                             color: readerRoot.theme.surfaceLow
-                            M3Icon { anchors.centerIn: parent; name: "chevronRight"; iconColor: readerRoot.theme.onSurface; width: 13; height: 13 }
+                            M3Icon { anchors.centerIn: parent; name: "chevronRight"; iconColor: readerRoot.theme.textPrimary; width: 13; height: 13 }
                             MouseArea { anchors.fill: parent; onClicked: readerRoot.jumpToSearchMatch(readerRoot.activeSearchMatchIndex + 1) }
                         }
                     }
@@ -2379,7 +2392,7 @@ Item {
                                 Layout.fillWidth: true
                                 Text {
                                     text: qsTr("Page %1").arg(modelData.pageNumber)
-                                    color: readerRoot.theme.onSurface
+                                    color: readerRoot.theme.textPrimary
                                     font.pixelSize: 11
                                     font.weight: Font.DemiBold
                                     Layout.fillWidth: true
@@ -2394,7 +2407,7 @@ Item {
                             Text {
                                 Layout.fillWidth: true
                                 text: modelData.snippet
-                                color: readerRoot.theme.onSurfaceVariant
+                                color: readerRoot.theme.textSecondary
                                 font.pixelSize: 11
                                 elide: Text.ElideRight
                                 maximumLineCount: 2
@@ -2427,7 +2440,7 @@ Item {
                     Layout.fillWidth: true
                     Text {
                         text: qsTr("Page Slider")
-                        color: readerRoot.theme.onSurface
+                        color: readerRoot.theme.textPrimary
                         font.pixelSize: 12
                         font.weight: Font.DemiBold
                         Layout.fillWidth: true
@@ -2454,13 +2467,13 @@ Item {
                     Layout.fillWidth: true
                     Text {
                         text: qsTr("Page 1")
-                        color: readerRoot.theme.onSurfaceVariant
+                        color: readerRoot.theme.textSecondary
                         font.pixelSize: 10
                     }
                     Item { Layout.fillWidth: true }
                     Text {
                         text: qsTr("Page %1").arg(readerRoot.totalPageCount)
-                        color: readerRoot.theme.onSurfaceVariant
+                        color: readerRoot.theme.textSecondary
                         font.pixelSize: 10
                     }
                 }
@@ -2493,7 +2506,7 @@ Item {
                     M3Icon {
                         anchors.centerIn: parent
                         name: "arrowLeft"
-                        iconColor: readerRoot.theme.onSurface
+                        iconColor: readerRoot.theme.textPrimary
                     }
 
                     MouseArea {
@@ -2509,7 +2522,7 @@ Item {
 
                     Text {
                         text: readerRoot.book ? readerRoot.book.title : qsTr("Reader")
-                        color: readerRoot.theme.onSurface
+                        color: readerRoot.theme.textPrimary
                         font.pixelSize: 15
                         font.weight: Font.DemiBold
                         elide: Text.ElideRight
@@ -2519,7 +2532,7 @@ Item {
                     Text {
                         text: qsTr("Page %1 of %2").arg(readerRoot.currentPage + 1).arg(readerRoot.totalPageCount)
                             + (readerRoot.useDirectPdf ? qsTr(" · Direct PDF") : "")
-                        color: readerRoot.theme.onSurfaceVariant
+                        color: readerRoot.theme.textSecondary
                         font.pixelSize: 11
                     }
                 }
@@ -2548,7 +2561,7 @@ Item {
                             M3Icon {
                                 anchors.centerIn: parent
                                 name: "search"
-                                iconColor: readerRoot.theme.onSurfaceVariant
+                                iconColor: readerRoot.theme.textSecondary
                                 width: 16
                                 height: 16
                             }
@@ -2564,7 +2577,9 @@ Item {
                             id: headerSearchField
                             Layout.fillWidth: true
                             text: readerRoot.searchQuery
-                            color: readerRoot.theme.onSurface
+                            color: readerRoot.theme.textPrimary
+                            selectionColor: readerRoot.theme.primary
+                            selectedTextColor: readerRoot.theme.textOnPrimary
                             font.pixelSize: 12
                             verticalAlignment: TextInput.AlignVCenter
                             clip: true
@@ -2576,7 +2591,7 @@ Item {
                                 anchors.fill: parent
                                 verticalAlignment: Text.AlignVCenter
                                 text: qsTr("Search word…")
-                                color: readerRoot.theme.onSurfaceVariant
+                                color: readerRoot.theme.textSecondary
                                 opacity: 0.72
                                 font.pixelSize: 12
                                 visible: headerSearchField.text.length === 0
@@ -2592,7 +2607,7 @@ Item {
                             M3Icon {
                                 anchors.centerIn: parent
                                 name: "close"
-                                iconColor: readerRoot.theme.onSurfaceVariant
+                                iconColor: readerRoot.theme.textSecondary
                                 width: 12
                                 height: 12
                             }
@@ -2624,8 +2639,8 @@ Item {
                         anchors.centerIn: parent
                         name: "search"
                         iconColor: searchMenuPopup.visible
-                            ? readerRoot.theme.onSecondaryContainer
-                            : readerRoot.theme.onSurfaceVariant
+                            ? readerRoot.theme.textOnSecondaryContainer
+                            : readerRoot.theme.textSecondary
                     }
 
                     MouseArea {
@@ -2650,10 +2665,10 @@ Item {
                         anchors.centerIn: parent
                         name: readerRoot.isCurrentPageBookmarked ? "bookmarkFilled" : "bookmark"
                         iconColor: bookmarksPopup.visible
-                            ? readerRoot.theme.onSecondaryContainer
+                            ? readerRoot.theme.textOnSecondaryContainer
                             : (readerRoot.isCurrentPageBookmarked
-                                ? readerRoot.theme.onPrimaryContainer
-                                : readerRoot.theme.onSurfaceVariant)
+                                ? readerRoot.theme.textOnPrimaryContainer
+                                : readerRoot.theme.textSecondary)
                     }
 
                     MouseArea {
@@ -2951,7 +2966,7 @@ Item {
                                 anchors.centerIn: parent
                                 visible: leftPdfImage.status === Image.Loading
                                 text: qsTr("Rendering PDF page...")
-                                color: "#666666"
+                                color: readerRoot.theme.textSecondary
                                 font.pixelSize: 13
                             }
 
@@ -2977,7 +2992,7 @@ Item {
 
                                     Text {
                                         text: qsTr("Extracted PDF text · Long-press any word to highlight")
-                                        color: readerRoot.theme.onSurfaceVariant
+                                        color: readerRoot.theme.textSecondary
                                         font.pixelSize: 11
                                         font.weight: Font.DemiBold
                                     }
@@ -3012,7 +3027,7 @@ Item {
                                                 var pages = readerRoot.getSearchablePages()
                                                 return (readerRoot.currentPage < pages.length) ? String(pages[readerRoot.currentPage] || "") : ""
                                             }
-                                            color: readerRoot.theme.onSurface
+                                            color: readerRoot.theme.textPrimary
                                             font.family: readerRoot.resolvedFontFamily
                                             font.pixelSize: 13
                                             wrapMode: TextEdit.WordWrap
@@ -3263,7 +3278,7 @@ Item {
                                 anchors.centerIn: parent
                                 visible: rightPdfImage.status === Image.Loading
                                 text: qsTr("Rendering PDF page...")
-                                color: "#666666"
+                                color: readerRoot.theme.textSecondary
                                 font.pixelSize: 13
                             }
                         }
@@ -3587,7 +3602,7 @@ Item {
 
                         M3Icon {
                             name: "shield"
-                            iconColor: (ttsManager.phase === "warning" || ttsManager.phase === "error") ? "#d97706" : readerRoot.theme.primary
+                            iconColor: (ttsManager.phase === "warning" || ttsManager.phase === "error") ? readerRoot.theme.textWarning : readerRoot.theme.primary
                             width: 15
                             height: 15
                         }
@@ -3597,7 +3612,7 @@ Item {
                             text: ttsManager.statusText && ttsManager.statusText.length > 0
                                 ? ttsManager.statusText
                                 : (ttsManager.active ? qsTr("Generating audio…") : qsTr("Ready to read aloud"))
-                            color: readerRoot.theme.onSurface
+                            color: readerRoot.theme.textPrimary
                             font.pixelSize: 12
                             font.weight: Font.DemiBold
                             elide: Text.ElideRight
@@ -3616,7 +3631,7 @@ Item {
                                 id: speedBadgeTxt
                                 anchors.centerIn: parent
                                 text: readerRoot.formatTtsRateLabel(readerRoot.settings.ttsRate)
-                                color: readerRoot.theme.onSurface
+                                color: readerRoot.theme.textPrimary
                                 font.pixelSize: 11
                                 font.weight: Font.DemiBold
                             }
@@ -3656,7 +3671,7 @@ Item {
 
                         Text {
                             text: Math.round(Math.max(0, Math.min(1, ttsManager.progress)) * 100) + "%"
-                            color: readerRoot.theme.onSurfaceVariant
+                            color: readerRoot.theme.textSecondary
                             font.pixelSize: 11
                             font.weight: Font.Medium
                         }
@@ -3670,7 +3685,7 @@ Item {
                         Text {
                             Layout.fillWidth: true
                             text: ttsManager.warningMessage
-                            color: readerRoot.theme.onSurfaceVariant
+                            color: readerRoot.theme.textSecondary
                             font.pixelSize: 11
                             elide: Text.ElideRight
                         }
@@ -3686,7 +3701,7 @@ Item {
                                 id: skipNextTxt
                                 anchors.centerIn: parent
                                 text: qsTr("Next Page")
-                                color: readerRoot.theme.onSecondaryContainer
+                                color: readerRoot.theme.textOnSecondaryContainer
                                 font.pixelSize: 11
                                 font.weight: Font.DemiBold
                             }
@@ -3717,7 +3732,7 @@ Item {
 
                         M3Icon {
                             name: ttsManager.active ? "stop" : "play"
-                            iconColor: ttsManager.active ? readerRoot.theme.onPrimary : readerRoot.theme.onPrimaryContainer
+                            iconColor: ttsManager.active ? readerRoot.theme.textOnPrimary : readerRoot.theme.textOnPrimaryContainer
                             width: 14
                             height: 14
                             anchors.verticalCenter: parent.verticalCenter
@@ -3727,7 +3742,7 @@ Item {
                             text: ttsManager.active
                                 ? qsTr("Stop")
                                 : (readerRoot.width >= 520 ? qsTr("Start Transcription") : qsTr("Start"))
-                            color: ttsManager.active ? readerRoot.theme.onPrimary : readerRoot.theme.onPrimaryContainer
+                            color: ttsManager.active ? readerRoot.theme.textOnPrimary : readerRoot.theme.textOnPrimaryContainer
                             font.pixelSize: 12
                             font.weight: Font.DemiBold
                             anchors.verticalCenter: parent.verticalCenter
@@ -3781,7 +3796,7 @@ Item {
                         spacing: 6
                         M3Icon {
                             name: "highlight"
-                            iconColor: hlBtn.hlActive ? readerRoot.theme.onPrimaryContainer : readerRoot.theme.onSurface
+                            iconColor: hlBtn.hlActive ? readerRoot.theme.textOnPrimaryContainer : readerRoot.theme.textPrimary
                             width: 16
                             height: 16
                             anchors.verticalCenter: parent.verticalCenter
@@ -3789,7 +3804,7 @@ Item {
                         Text {
                             visible: readerRoot.width >= 560
                             text: qsTr("Highlight")
-                            color: hlBtn.hlActive ? readerRoot.theme.onPrimaryContainer : readerRoot.theme.onSurface
+                            color: hlBtn.hlActive ? readerRoot.theme.textOnPrimaryContainer : readerRoot.theme.textPrimary
                             font.pixelSize: 12
                             font.weight: hlBtn.hlActive ? Font.DemiBold : Font.Medium
                             anchors.verticalCenter: parent.verticalCenter
@@ -3801,7 +3816,7 @@ Item {
                             radius: 5
                             color: readerRoot.highlightSwatchHex(readerRoot.activeHighlightColor)
                             border.width: 1
-                            border.color: "#44000000"
+                            border.color: readerRoot.theme.swatchBorder
                             anchors.verticalCenter: parent.verticalCenter
                         }
                     }
@@ -3827,8 +3842,8 @@ Item {
                         id: noteRow
                         anchors.centerIn: parent
                         spacing: 6
-                        M3Icon { name: "note"; iconColor: readerRoot.theme.onSurface; width: 16; height: 16; anchors.verticalCenter: parent.verticalCenter }
-                        Text { visible: readerRoot.width >= 560; text: qsTr("Note"); color: readerRoot.theme.onSurface; font.pixelSize: 12; font.weight: Font.Medium; anchors.verticalCenter: parent.verticalCenter }
+                        M3Icon { name: "note"; iconColor: readerRoot.theme.textPrimary; width: 16; height: 16; anchors.verticalCenter: parent.verticalCenter }
+                        Text { visible: readerRoot.width >= 560; text: qsTr("Note"); color: readerRoot.theme.textPrimary; font.pixelSize: 12; font.weight: Font.Medium; anchors.verticalCenter: parent.verticalCenter }
                     }
                     MouseArea {
                         anchors.fill: parent
@@ -3850,7 +3865,7 @@ Item {
                     M3Icon {
                         anchors.centerIn: parent
                         name: "sun"
-                        iconColor: brightnessPopup.visible ? readerRoot.theme.onSecondaryContainer : readerRoot.theme.onSurface
+                        iconColor: brightnessPopup.visible ? readerRoot.theme.textOnSecondaryContainer : readerRoot.theme.textPrimary
                         width: 17
                         height: 17
                     }
@@ -3878,7 +3893,7 @@ Item {
                         spacing: 5
                         M3Icon {
                             name: "zoom"
-                            iconColor: zoomBtn.zoomActive ? readerRoot.theme.onSecondaryContainer : readerRoot.theme.onSurface
+                            iconColor: zoomBtn.zoomActive ? readerRoot.theme.textOnSecondaryContainer : readerRoot.theme.textPrimary
                             width: 16
                             height: 16
                             anchors.verticalCenter: parent.verticalCenter
@@ -3887,7 +3902,7 @@ Item {
                             id: zoomPctText
                             visible: readerRoot.width >= 560
                             text: Math.round(readerRoot.effectivePdfZoom * 100) + "%"
-                            color: zoomBtn.zoomActive ? readerRoot.theme.onSecondaryContainer : readerRoot.theme.onSurface
+                            color: zoomBtn.zoomActive ? readerRoot.theme.textOnSecondaryContainer : readerRoot.theme.textPrimary
                             font.pixelSize: 12
                             font.weight: zoomBtn.zoomActive ? Font.DemiBold : Font.Medium
                             anchors.verticalCenter: parent.verticalCenter
@@ -3921,7 +3936,7 @@ Item {
                         spacing: 5
                         M3Icon {
                             name: readerRoot.pdfPositionLocked ? "lock" : "unlock"
-                            iconColor: readerRoot.pdfPositionLocked ? readerRoot.theme.onPrimaryContainer : readerRoot.theme.onSurface
+                            iconColor: readerRoot.pdfPositionLocked ? readerRoot.theme.textOnPrimaryContainer : readerRoot.theme.textPrimary
                             width: 16
                             height: 16
                             anchors.verticalCenter: parent.verticalCenter
@@ -3930,7 +3945,7 @@ Item {
                             id: pdfLockText
                             visible: readerRoot.width >= 560
                             text: readerRoot.pdfPositionLocked ? qsTr("Locked") : qsTr("Lock")
-                            color: readerRoot.pdfPositionLocked ? readerRoot.theme.onPrimaryContainer : readerRoot.theme.onSurface
+                            color: readerRoot.pdfPositionLocked ? readerRoot.theme.textOnPrimaryContainer : readerRoot.theme.textPrimary
                             font.pixelSize: 12
                             font.weight: readerRoot.pdfPositionLocked ? Font.DemiBold : Font.Medium
                             anchors.verticalCenter: parent.verticalCenter
@@ -3959,7 +3974,7 @@ Item {
                         spacing: 5
                         M3Icon {
                             name: "volume"
-                            iconColor: ttsBtn.ttsOn ? readerRoot.theme.onPrimary : readerRoot.theme.onSurface
+                            iconColor: ttsBtn.ttsOn ? readerRoot.theme.textOnPrimary : readerRoot.theme.textPrimary
                             width: 17
                             height: 17
                             anchors.verticalCenter: parent.verticalCenter
@@ -3968,7 +3983,7 @@ Item {
                             id: ttsBtnText
                             visible: readerRoot.width >= 760
                             text: qsTr("Read Aloud")
-                            color: ttsBtn.ttsOn ? readerRoot.theme.onPrimary : readerRoot.theme.onSurface
+                            color: ttsBtn.ttsOn ? readerRoot.theme.textOnPrimary : readerRoot.theme.textPrimary
                             font.pixelSize: 12
                             font.weight: ttsBtn.ttsOn ? Font.DemiBold : Font.Medium
                             anchors.verticalCenter: parent.verticalCenter
@@ -3985,7 +4000,7 @@ Item {
                         anchors.right: parent.right
                         anchors.topMargin: 5
                         anchors.rightMargin: 5
-                        color: "#ffffff"
+                        color: readerRoot.theme.textOnPrimary
                         border.width: 1.5
                         border.color: readerRoot.theme.primary
                     }
@@ -4005,7 +4020,7 @@ Item {
                     radius: implicitHeight / 2
                     color: readerRoot.theme.surfaceLow
                     opacity: readerRoot.currentPage > 0 ? 1.0 : 0.4
-                    M3Icon { anchors.centerIn: parent; name: "chevronLeft"; iconColor: readerRoot.theme.onSurface; width: 18; height: 18 }
+                    M3Icon { anchors.centerIn: parent; name: "chevronLeft"; iconColor: readerRoot.theme.textPrimary; width: 18; height: 18 }
                     MouseArea {
                         anchors.fill: parent
                         pressAndHoldInterval: 420
@@ -4033,7 +4048,7 @@ Item {
                     radius: implicitHeight / 2
                     color: readerRoot.theme.primary
                     opacity: (readerRoot.currentPage + (readerRoot.twoPageMode ? 2 : 1)) < readerRoot.totalPageCount ? 1.0 : 0.45
-                    M3Icon { anchors.centerIn: parent; name: "chevronRight"; iconColor: readerRoot.theme.onPrimary; width: 18; height: 18 }
+                    M3Icon { anchors.centerIn: parent; name: "chevronRight"; iconColor: readerRoot.theme.textOnPrimary; width: 18; height: 18 }
                     MouseArea {
                         anchors.fill: parent
                         pressAndHoldInterval: 420
@@ -4229,7 +4244,7 @@ Item {
                                 radius: 11
                                 color: modelData.hex
                                 border.width: sel ? 2.5 : 1
-                                border.color: sel ? readerRoot.theme.onSurface : "#33000000"
+                                border.color: sel ? readerRoot.theme.textPrimary : readerRoot.theme.swatchBorder
                                 MouseArea {
                                     anchors.fill: parent
                                     cursorShape: Qt.PointingHandCursor
@@ -4251,8 +4266,8 @@ Item {
                             id: doneRow
                             anchors.centerIn: parent
                             spacing: 4
-                            M3Icon { name: "check"; iconColor: readerRoot.theme.onPrimary; width: 12; height: 12; anchors.verticalCenter: parent.verticalCenter }
-                            Text { text: qsTr("Done"); color: readerRoot.theme.onPrimary; font.pixelSize: 11; font.weight: Font.DemiBold; anchors.verticalCenter: parent.verticalCenter }
+                            M3Icon { name: "check"; iconColor: readerRoot.theme.textOnPrimary; width: 12; height: 12; anchors.verticalCenter: parent.verticalCenter }
+                            Text { text: qsTr("Done"); color: readerRoot.theme.textOnPrimary; font.pixelSize: 11; font.weight: Font.DemiBold; anchors.verticalCenter: parent.verticalCenter }
                         }
 
                         MouseArea {
@@ -4284,8 +4299,8 @@ Item {
                         Row {
                             anchors.centerIn: parent
                             spacing: 4
-                            M3Icon { name: "close"; iconColor: readerRoot.theme.onSurfaceVariant; width: 13; height: 13; anchors.verticalCenter: parent.verticalCenter }
-                            Text { text: qsTr("Cancel"); color: readerRoot.theme.onSurfaceVariant; font.pixelSize: 12; font.weight: Font.Medium; anchors.verticalCenter: parent.verticalCenter }
+                            M3Icon { name: "close"; iconColor: readerRoot.theme.textSecondary; width: 13; height: 13; anchors.verticalCenter: parent.verticalCenter }
+                            Text { text: qsTr("Cancel"); color: readerRoot.theme.textSecondary; font.pixelSize: 12; font.weight: Font.Medium; anchors.verticalCenter: parent.verticalCenter }
                         }
 
                         MouseArea {
@@ -4305,8 +4320,8 @@ Item {
                         Row {
                             anchors.centerIn: parent
                             spacing: 4
-                            M3Icon { name: "trash"; iconColor: "#dc2626"; width: 13; height: 13; anchors.verticalCenter: parent.verticalCenter }
-                            Text { text: readerRoot.width >= 380 ? qsTr("Remove highlight") : qsTr("Remove"); color: "#dc2626"; font.pixelSize: 12; font.weight: Font.Medium; anchors.verticalCenter: parent.verticalCenter }
+                            M3Icon { name: "trash"; iconColor: readerRoot.theme.textError; width: 13; height: 13; anchors.verticalCenter: parent.verticalCenter }
+                            Text { text: readerRoot.width >= 380 ? qsTr("Remove highlight") : qsTr("Remove"); color: readerRoot.theme.textError; font.pixelSize: 12; font.weight: Font.Medium; anchors.verticalCenter: parent.verticalCenter }
                         }
 
                         MouseArea {
@@ -4326,8 +4341,8 @@ Item {
                         Row {
                             anchors.centerIn: parent
                             spacing: 4
-                            M3Icon { name: "note"; iconColor: readerRoot.theme.onSecondaryContainer; width: 13; height: 13; anchors.verticalCenter: parent.verticalCenter }
-                            Text { text: qsTr("Add a note"); color: readerRoot.theme.onSecondaryContainer; font.pixelSize: 12; font.weight: Font.DemiBold; anchors.verticalCenter: parent.verticalCenter }
+                            M3Icon { name: "note"; iconColor: readerRoot.theme.textOnSecondaryContainer; width: 13; height: 13; anchors.verticalCenter: parent.verticalCenter }
+                            Text { text: qsTr("Add a note"); color: readerRoot.theme.textOnSecondaryContainer; font.pixelSize: 12; font.weight: Font.DemiBold; anchors.verticalCenter: parent.verticalCenter }
                         }
 
                         MouseArea {
@@ -4345,6 +4360,11 @@ Item {
     Popup {
         id: ttsSetupPopup
         parent: Overlay.overlay
+        Material.theme: readerRoot.theme.darkMode ? Material.Dark : Material.Light
+        Material.primary: readerRoot.theme.primary
+        Material.accent: readerRoot.theme.primary
+        Material.background: readerRoot.theme.surface
+        Material.foreground: readerRoot.theme.textPrimary
         anchors.centerIn: parent
         modal: true
         focus: true
@@ -4390,7 +4410,7 @@ Item {
                         M3Icon {
                             anchors.centerIn: parent
                             name: "volume"
-                            iconColor: readerRoot.theme.onPrimaryContainer
+                            iconColor: readerRoot.theme.textOnPrimaryContainer
                             width: 19
                             height: 19
                         }
@@ -4403,7 +4423,7 @@ Item {
                         Text {
                             Layout.fillWidth: true
                             text: qsTr("Set Up Offline Read Aloud")
-                            color: readerRoot.theme.onSurface
+                            color: readerRoot.theme.textPrimary
                             font.pixelSize: 16
                             font.weight: Font.DemiBold
                             wrapMode: Text.WordWrap
@@ -4411,7 +4431,7 @@ Item {
                         Text {
                             Layout.fillWidth: true
                             text: qsTr("Choose a local voice model to begin")
-                            color: readerRoot.theme.onSurfaceVariant
+                            color: readerRoot.theme.textSecondary
                             font.pixelSize: 12
                             wrapMode: Text.WordWrap
                         }
@@ -4424,7 +4444,7 @@ Item {
                         implicitHeight: 36
                         radius: 18
                         color: closeTtsSetupArea.pressed ? readerRoot.theme.surfaceHigh : "transparent"
-                        M3Icon { anchors.centerIn: parent; name: "close"; iconColor: readerRoot.theme.onSurfaceVariant; width: 18; height: 18 }
+                        M3Icon { anchors.centerIn: parent; name: "close"; iconColor: readerRoot.theme.textSecondary; width: 18; height: 18 }
                         MouseArea {
                             id: closeTtsSetupArea
                             anchors.fill: parent
@@ -4454,7 +4474,7 @@ Item {
 
                         M3Icon {
                             name: "shield"
-                            iconColor: readerRoot.theme.onPrimaryContainer
+                            iconColor: readerRoot.theme.textOnPrimaryContainer
                             Layout.preferredWidth: 18
                             Layout.preferredHeight: 18
                             width: 18
@@ -4469,7 +4489,7 @@ Item {
                             spacing: 2
                             Text {
                                 text: qsTr("100% Offline — No audio leaves this device")
-                                color: readerRoot.theme.onPrimaryContainer
+                                color: readerRoot.theme.textOnPrimaryContainer
                                 font.pixelSize: 12
                                 font.weight: Font.DemiBold
                                 wrapMode: Text.WordWrap
@@ -4477,7 +4497,7 @@ Item {
                             }
                             Text {
                                 text: qsTr("All text-to-speech runs strictly on your device. No book text or audio is ever uploaded.")
-                                color: readerRoot.theme.onPrimaryContainer
+                                color: readerRoot.theme.textOnPrimaryContainer
                                 opacity: 0.86
                                 font.pixelSize: 11
                                 wrapMode: Text.WordWrap
@@ -4519,7 +4539,7 @@ Item {
                                 spacing: 6
                                 Text {
                                     text: modelData.title
-                                    color: sel ? readerRoot.theme.onSecondaryContainer : readerRoot.theme.onSurface
+                                    color: sel ? readerRoot.theme.textOnSecondaryContainer : readerRoot.theme.textPrimary
                                     font.pixelSize: 13
                                     font.weight: Font.DemiBold
                                     elide: Text.ElideRight
@@ -4537,7 +4557,7 @@ Item {
                                         id: optBadge
                                         anchors.centerIn: parent
                                         text: modelData.badge
-                                        color: modelData.id === "system" ? readerRoot.theme.onPrimary : readerRoot.theme.onSurfaceVariant
+                                        color: modelData.id === "system" ? readerRoot.theme.textOnPrimary : readerRoot.theme.textSecondary
                                         font.pixelSize: 10
                                         font.weight: Font.DemiBold
                                     }
@@ -4557,7 +4577,7 @@ Item {
                             Text {
                                 width: parent.width
                                 text: modelData.desc
-                                color: sel ? readerRoot.theme.onSecondaryContainer : readerRoot.theme.onSurfaceVariant
+                                color: sel ? readerRoot.theme.textOnSecondaryContainer : readerRoot.theme.textSecondary
                                 font.pixelSize: 11
                                 wrapMode: Text.WordWrap
                             }
@@ -4618,7 +4638,7 @@ Item {
                                 Text {
                                     Layout.fillWidth: true
                                     text: qsTr("Downloaded · Ready offline")
-                                    color: readerRoot.theme.onSurface
+                                    color: readerRoot.theme.textPrimary
                                     font.pixelSize: 12
                                     font.weight: Font.DemiBold
                                     wrapMode: Text.WordWrap
@@ -4626,7 +4646,7 @@ Item {
                                 Text {
                                     Layout.fillWidth: true
                                     text: ttsManager.modelsRevision >= 0 ? ttsManager.modelFileName(readerRoot.ttsSetupEngine, setupDownloadCard.activeVoiceId) : ""
-                                    color: readerRoot.theme.onSurfaceVariant
+                                    color: readerRoot.theme.textSecondary
                                     font.pixelSize: 11
                                     elide: Text.ElideMiddle
                                 }
@@ -4639,7 +4659,7 @@ Item {
                                 implicitHeight: 34
                                 radius: 17
                                 color: readerRoot.theme.surfaceLow
-                                M3Icon { anchors.centerIn: parent; name: "trash"; iconColor: readerRoot.theme.onSurfaceVariant; width: 15; height: 15 }
+                                M3Icon { anchors.centerIn: parent; name: "trash"; iconColor: readerRoot.theme.textSecondary; width: 15; height: 15 }
                                 MouseArea {
                                     anchors.fill: parent
                                     cursorShape: Qt.PointingHandCursor
@@ -4661,7 +4681,7 @@ Item {
                                     Layout.fillWidth: true
                                     Layout.minimumWidth: 0
                                     text: ttsManager.downloadStatus.length > 0 ? ttsManager.downloadStatus : qsTr("Downloading model…")
-                                    color: readerRoot.theme.onSurface
+                                    color: readerRoot.theme.textPrimary
                                     font.pixelSize: 12
                                     font.weight: Font.DemiBold
                                     elide: Text.ElideRight
@@ -4677,7 +4697,7 @@ Item {
                                         id: setupCancelDlTxt
                                         anchors.centerIn: parent
                                         text: qsTr("Cancel")
-                                        color: readerRoot.theme.onSurfaceVariant
+                                        color: readerRoot.theme.textSecondary
                                         font.pixelSize: 11
                                         font.weight: Font.DemiBold
                                     }
@@ -4713,7 +4733,7 @@ Item {
                             Text {
                                 width: parent.width
                                 text: qsTr("Model not downloaded (%1)").arg(ttsManager.modelSizeLabel(readerRoot.ttsSetupEngine, setupDownloadCard.activeVoiceId))
-                                color: readerRoot.theme.onSurface
+                                color: readerRoot.theme.textPrimary
                                 font.pixelSize: 12
                                 font.weight: Font.DemiBold
                                 wrapMode: Text.WordWrap
@@ -4722,7 +4742,7 @@ Item {
                             Text {
                                 width: parent.width
                                 text: qsTr("One-time download to your device. Once saved, Read Aloud runs 100% offline.")
-                                color: readerRoot.theme.onSurfaceVariant
+                                color: readerRoot.theme.textSecondary
                                 font.pixelSize: 11
                                 wrapMode: Text.WordWrap
                             }
@@ -4739,14 +4759,14 @@ Item {
                                     spacing: 6
                                     M3Icon {
                                         name: "download"
-                                        iconColor: readerRoot.theme.onPrimary
+                                        iconColor: readerRoot.theme.textOnPrimary
                                         width: 15
                                         height: 15
                                         anchors.verticalCenter: parent.verticalCenter
                                     }
                                     Text {
                                         text: qsTr("Download Model (%1)").arg(ttsManager.modelSizeLabel(readerRoot.ttsSetupEngine, setupDownloadCard.activeVoiceId))
-                                        color: readerRoot.theme.onPrimary
+                                        color: readerRoot.theme.textOnPrimary
                                         font.pixelSize: 12
                                         font.weight: Font.DemiBold
                                         anchors.verticalCenter: parent.verticalCenter
@@ -4765,7 +4785,7 @@ Item {
                             visible: ttsManager.downloadError.length > 0 && !setupDownloadCard.isDownloadingThis
                             width: parent.width
                             text: ttsManager.downloadError
-                            color: "#dc2626"
+                            color: readerRoot.theme.textError
                             font.pixelSize: 11
                             wrapMode: Text.WordWrap
                         }
@@ -4778,7 +4798,7 @@ Item {
                     spacing: 4
                     RowLayout {
                         width: parent.width
-                        Text { text: qsTr("Reading speed"); color: readerRoot.theme.onSurface; font.pixelSize: 13; font.weight: Font.DemiBold; Layout.fillWidth: true; Layout.minimumWidth: 0 }
+                        Text { text: qsTr("Reading speed"); color: readerRoot.theme.textPrimary; font.pixelSize: 13; font.weight: Font.DemiBold; Layout.fillWidth: true; Layout.minimumWidth: 0 }
                         Text { text: readerRoot.formatTtsRateLabel(readerRoot.ttsSetupRate); color: readerRoot.theme.primary; font.pixelSize: 12; font.weight: Font.DemiBold }
                     }
                     Slider {
@@ -4805,7 +4825,7 @@ Item {
                         implicitHeight: 42
                         radius: 21
                         color: cancelSetupArea.pressed ? readerRoot.theme.surfaceHigh : "transparent"
-                        Text { id: cancelSetupTxt; anchors.centerIn: parent; text: qsTr("Cancel"); color: readerRoot.theme.onSurfaceVariant; font.pixelSize: 13; font.weight: Font.Medium }
+                        Text { id: cancelSetupTxt; anchors.centerIn: parent; text: qsTr("Cancel"); color: readerRoot.theme.textSecondary; font.pixelSize: 13; font.weight: Font.Medium }
                         MouseArea { id: cancelSetupArea; anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: ttsSetupPopup.close() }
                     }
 
@@ -4816,7 +4836,7 @@ Item {
                         implicitHeight: 42
                         radius: 21
                         color: readerRoot.theme.primary
-                        Text { id: saveSetupTxt; anchors.centerIn: parent; text: qsTr("Save & Start"); color: readerRoot.theme.onPrimary; font.pixelSize: 13; font.weight: Font.DemiBold }
+                        Text { id: saveSetupTxt; anchors.centerIn: parent; text: qsTr("Save & Start"); color: readerRoot.theme.textOnPrimary; font.pixelSize: 13; font.weight: Font.DemiBold }
                         MouseArea {
                             anchors.fill: parent
                             cursorShape: Qt.PointingHandCursor

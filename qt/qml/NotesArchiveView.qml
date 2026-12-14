@@ -21,14 +21,14 @@ Item {
 
             Text {
                 text: qsTr("Reading Notes")
-                color: notesRoot.theme.onSurface
+                color: notesRoot.theme.textPrimary
                 font.pixelSize: notesRoot.width < 640 ? 24 : 30
                 font.weight: Font.DemiBold
             }
 
             Text {
                 text: qsTr("Every note is saved as an individual Markdown (.md) file linked to its book and page.")
-                color: notesRoot.theme.onSurfaceVariant
+                color: notesRoot.theme.textSecondary
                 font.pixelSize: 13
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
@@ -68,7 +68,7 @@ Item {
 
                             Text {
                                 text: model.bookTitle + " · " + qsTr("Page %1").arg(model.pageNumber + 1)
-                                color: notesRoot.theme.onSurface
+                                color: notesRoot.theme.textPrimary
                                 font.pixelSize: 14
                                 font.weight: Font.DemiBold
                                 elide: Text.ElideRight
@@ -94,7 +94,7 @@ Item {
                             M3Icon {
                                 anchors.centerIn: parent
                                 name: "trash"
-                                iconColor: notesRoot.theme.onSurfaceVariant
+                                iconColor: notesRoot.theme.textSecondary
                                 width: 17
                                 height: 17
                             }
@@ -120,7 +120,7 @@ Item {
                             anchors.fill: parent
                             anchors.margins: 8
                             text: "\"" + model.quote + "\""
-                            color: notesRoot.theme.onSurfaceVariant
+                            color: notesRoot.theme.textSecondary
                             font.pixelSize: 12
                             font.italic: true
                             wrapMode: Text.WordWrap
@@ -129,7 +129,7 @@ Item {
 
                     Text {
                         text: model.content
-                        color: notesRoot.theme.onSurface
+                        color: notesRoot.theme.textPrimary
                         font.pixelSize: 14
                         lineHeight: 1.4
                         wrapMode: Text.WordWrap
@@ -150,7 +150,7 @@ Item {
                                 id: openLbl
                                 anchors.centerIn: parent
                                 text: qsTr("Open in Book")
-                                color: notesRoot.theme.onSecondaryContainer
+                                color: notesRoot.theme.textOnSecondaryContainer
                                 font.pixelSize: 12
                                 font.weight: Font.DemiBold
                             }
@@ -181,7 +181,7 @@ Item {
                     M3Icon {
                         anchors.centerIn: parent
                         name: "note"
-                        iconColor: notesRoot.theme.onSurfaceVariant
+                        iconColor: notesRoot.theme.textSecondary
                         width: 24
                         height: 24
                     }
@@ -189,7 +189,7 @@ Item {
 
                 Text {
                     text: qsTr("No notes yet")
-                    color: notesRoot.theme.onSurface
+                    color: notesRoot.theme.textPrimary
                     font.pixelSize: 17
                     font.weight: Font.DemiBold
                     horizontalAlignment: Text.AlignHCenter
@@ -198,7 +198,7 @@ Item {
 
                 Text {
                     text: qsTr("Open any book and tap Note in the reading toolbar to save standalone Markdown notes.")
-                    color: notesRoot.theme.onSurfaceVariant
+                    color: notesRoot.theme.textSecondary
                     font.pixelSize: 13
                     lineHeight: 1.4
                     wrapMode: Text.WordWrap

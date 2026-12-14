@@ -11,18 +11,21 @@ Rectangle {
     signal toggleDarkMode()
     signal openSettings()
 
-    implicitHeight: width < 640 ? 56 : 64
+    readonly property bool isCompact: topBar.width < 640
+    readonly property int actionBtnSize: isCompact ? 34 : 42
+
+    implicitHeight: isCompact ? 56 : 64
     color: theme.surface
 
     RowLayout {
         anchors.fill: parent
-        anchors.leftMargin: topBar.width < 640 ? 12 : 24
-        anchors.rightMargin: topBar.width < 640 ? 8 : 20
-        spacing: 8
+        anchors.leftMargin: topBar.isCompact ? 12 : 24
+        anchors.rightMargin: topBar.isCompact ? 12 : 20
+        spacing: topBar.isCompact ? 4 : 8
 
         // Zone 1: Brand wordmark
         Item {
-            implicitWidth: brandText.implicitWidth + 8
+            implicitWidth: brandText.implicitWidth
             implicitHeight: 40
             Layout.alignment: Qt.AlignVCenter
 
@@ -31,8 +34,8 @@ Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
                 anchors.left: parent.left
                 text: qsTr("Pustak Reader")
-                color: topBar.theme.onSurface
-                font.pixelSize: topBar.width < 640 ? 16 : 20
+                color: topBar.theme.textPrimary
+                font.pixelSize: topBar.isCompact ? 15 : 20
                 font.weight: Font.Bold
             }
 
@@ -43,11 +46,14 @@ Rectangle {
             }
         }
 
-        Item { Layout.fillWidth: true }
+        Item {
+            Layout.fillWidth: true
+            Layout.minimumWidth: 2
+        }
 
         // Zone 2: Clean single-line text navigation (Library & Notes)
         Row {
-            spacing: topBar.width < 640 ? 18 : 28
+            spacing: topBar.isCompact ? 12 : 28
             Layout.alignment: Qt.AlignVCenter
             height: topBar.height
 
@@ -60,15 +66,15 @@ Rectangle {
                 delegate: Item {
                     required property var modelData
                     readonly property bool isActive: topBar.activeSection === modelData.id
-                    width: tabLabel.implicitWidth + 4
+                    width: tabLabel.implicitWidth + 2
                     height: topBar.height
 
                     Text {
                         id: tabLabel
                         anchors.centerIn: parent
                         text: modelData.label
-                        color: isActive ? topBar.theme.primary : topBar.theme.onSurfaceVariant
-                        font.pixelSize: 14
+                        color: isActive ? topBar.theme.primary : topBar.theme.textSecondary
+                        font.pixelSize: topBar.isCompact ? 13 : 14
                         font.weight: isActive ? Font.DemiBold : Font.Medium
                     }
 
@@ -91,17 +97,22 @@ Rectangle {
             }
         }
 
-        Item { Layout.fillWidth: true }
+        Item {
+            Layout.fillWidth: true
+            Layout.minimumWidth: 2
+        }
 
-        // Zone 3: Quick Light/Dark Toggle + Settings icon buttons (44x44)
+        // Zone 3: Quick Light/Dark Toggle + Settings icon buttons
         Row {
-            spacing: 2
+            spacing: topBar.isCompact ? 2 : 4
             Layout.alignment: Qt.AlignVCenter
 
             Rectangle {
-                implicitWidth: 44
-                implicitHeight: 44
-                radius: 22
+                width: topBar.actionBtnSize
+                height: topBar.actionBtnSize
+                implicitWidth: topBar.actionBtnSize
+                implicitHeight: topBar.actionBtnSize
+                radius: width / 2
                 color: themeToggleArea.pressed
                     ? topBar.theme.surfaceHighest
                     : (themeToggleArea.containsMouse ? topBar.theme.surfaceHigh : "transparent")
@@ -109,9 +120,9 @@ Rectangle {
                 M3Icon {
                     anchors.centerIn: parent
                     name: topBar.theme.darkMode ? "sun" : "moon"
-                    iconColor: topBar.theme.onSurfaceVariant
-                    width: 20
-                    height: 20
+                    iconColor: topBar.theme.textSecondary
+                    width: topBar.isCompact ? 19 : 20
+                    height: topBar.isCompact ? 19 : 20
                 }
 
                 MouseArea {
@@ -124,9 +135,11 @@ Rectangle {
             }
 
             Rectangle {
-                implicitWidth: 44
-                implicitHeight: 44
-                radius: 22
+                width: topBar.actionBtnSize
+                height: topBar.actionBtnSize
+                implicitWidth: topBar.actionBtnSize
+                implicitHeight: topBar.actionBtnSize
+                radius: width / 2
                 color: settingsArea.pressed
                     ? topBar.theme.surfaceHighest
                     : (settingsArea.containsMouse ? topBar.theme.surfaceHigh : "transparent")
@@ -134,9 +147,9 @@ Rectangle {
                 M3Icon {
                     anchors.centerIn: parent
                     name: "settings"
-                    iconColor: topBar.theme.onSurfaceVariant
-                    width: 20
-                    height: 20
+                    iconColor: topBar.theme.textSecondary
+                    width: topBar.isCompact ? 19 : 20
+                    height: topBar.isCompact ? 19 : 20
                 }
 
                 MouseArea {

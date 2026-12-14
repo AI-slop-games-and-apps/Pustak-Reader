@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QList>
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -80,6 +81,14 @@ signals:
     void modelsChanged();
 
 private:
+    struct DownloadTask {
+        QString url;
+        QString destPath;
+        QString extractDir;
+        QString label;
+        bool optional = false;
+    };
+
     void setState(
         const QString &phase,
         double progress,
@@ -88,8 +97,10 @@ private:
     );
     QStringList splitIntoChunks(const QString &text) const;
     void cleanupTempAudio();
-    void startConfigDownloadIfNeeded(const QString &configUrl, const QString &destPath);
     void cleanupActiveDownload(bool removePartialFile);
+    void startDownloadQueue(const QString &engineId, const QList<DownloadTask> &tasks, bool resumePlaybackOnComplete);
+    void startNextDownloadTask();
+    void finishDownloadQueue(bool success, const QString &errorMessage = QString());
 
 #if defined(Q_OS_ANDROID)
     void pollAndroidBridge();
@@ -98,11 +109,21 @@ private:
 #elif !defined(Q_OS_WASM)
     void startNextLinuxChunk();
     void launchAudioPlayback(const QString &wavPath);
+    bool launchPiperSynthesis(const QString &piperBin, const QString &modelPath, const QString &chunkText, const QString &tmpWav, int token);
+    bool launchKokoroSynthesis(const QString &sherpaBin, const QString &bundleDir, const QString &chunkText, const QString &tmpWav, int token);
+    void extractArchiveAndContinue(const QString &archivePath, const QString &extractDir, const QString &taskLabel);
+    QString findExecutableInStandardPaths(const QString &name) const;
     QString findAudioPlayerExecutable() const;
+    QString findPiperExecutable() const;
+    QString findSherpaTtsExecutable() const;
     QString findLocalOnnxModel(const QString &engineId, const QString &voiceId) const;
+    QString findLocalKokoroBundleDir() const;
+    QString piperRuntimeArchiveUrl() const;
+    QString sherpaRuntimeArchiveUrl() const;
 
     QProcess *m_synthProcess = nullptr;
     QProcess *m_playProcess = nullptr;
+    QProcess *m_extractProcess = nullptr;
     QTimer m_genProgressTimer;
     QStringList m_pendingChunks;
     int m_chunkIndex = 0;
@@ -118,8 +139,10 @@ private:
     QNetworkReply *m_downloadReply = nullptr;
     QFile *m_downloadFile = nullptr;
     QString m_downloadPartPath;
-    QString m_downloadFinalPath;
-    QString m_downloadConfigUrl;
+    QList<DownloadTask> m_downloadQueue;
+    int m_downloadTaskIndex = 0;
+    int m_downloadTotalTasks = 0;
+    bool m_resumePlaybackAfterDownload = false;
     bool m_downloading = false;
     QString m_downloadingEngine;
     double m_downloadProgress = 0.0;

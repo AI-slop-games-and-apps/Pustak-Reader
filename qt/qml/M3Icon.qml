@@ -1,9 +1,10 @@
 import QtQuick
+import PustakReader
 
 Canvas {
     id: iconCanvas
     property string name: ""
-    property color iconColor: "#191d18"
+    property color iconColor: ThemeManager.textPrimaryColor
     property real strokeWidth: 1.8
 
     width: 20

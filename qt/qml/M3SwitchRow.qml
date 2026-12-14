@@ -33,7 +33,7 @@ Item {
 
             Text {
                 text: switchRow.label
-                color: switchRow.theme.onSurface
+                color: switchRow.theme.textPrimary
                 font.pixelSize: 14
                 font.weight: Font.DemiBold
                 wrapMode: Text.WordWrap
@@ -43,7 +43,7 @@ Item {
             Text {
                 text: switchRow.description
                 visible: text.length > 0
-                color: switchRow.theme.onSurfaceVariant
+                color: switchRow.theme.textSecondary
                 font.pixelSize: 12
                 lineHeight: 1.3
                 wrapMode: Text.WordWrap
@@ -72,7 +72,7 @@ Item {
                 radius: width / 2
                 anchors.verticalCenter: parent.verticalCenter
                 x: switchRow.checked ? (track.width - width - 4) : 8
-                color: switchRow.checked ? "#ffffff" : switchRow.theme.outline
+                color: switchRow.checked ? switchRow.theme.textOnPrimary : switchRow.theme.outline
 
                 Behavior on x { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
                 Behavior on width { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }

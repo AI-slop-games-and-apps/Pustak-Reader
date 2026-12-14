@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Controls.Material
 import QtQuick.Layouts
 
 Popup {
@@ -9,6 +10,12 @@ Popup {
 
     signal backRequested()
     signal closeAllRequested()
+
+    Material.theme: theme.darkMode ? Material.Dark : Material.Light
+    Material.primary: theme.primary
+    Material.accent: theme.primary
+    Material.background: theme.surface
+    Material.foreground: theme.textPrimary
 
     parent: Overlay.overlay
     x: 0
@@ -60,7 +67,7 @@ Popup {
 
                         M3Icon {
                             name: "arrowLeft"
-                            iconColor: detailPage.theme.onSurface
+                            iconColor: detailPage.theme.textPrimary
                             width: 20
                             height: 20
                             anchors.verticalCenter: parent.verticalCenter
@@ -69,7 +76,7 @@ Popup {
                         Text {
                             visible: detailPage.width >= 480
                             text: qsTr("Back")
-                            color: detailPage.theme.onSurface
+                            color: detailPage.theme.textPrimary
                             font.pixelSize: 14
                             font.weight: Font.Medium
                             anchors.verticalCenter: parent.verticalCenter
@@ -86,7 +93,7 @@ Popup {
 
                 Text {
                     text: detailPage.sectionTitle
-                    color: detailPage.theme.onSurface
+                    color: detailPage.theme.textPrimary
                     font.pixelSize: 18
                     font.weight: Font.DemiBold
                     elide: Text.ElideRight
@@ -102,7 +109,7 @@ Popup {
                     M3Icon {
                         anchors.centerIn: parent
                         name: "close"
-                        iconColor: detailPage.theme.onSurfaceVariant
+                        iconColor: detailPage.theme.textSecondary
                         width: 20
                         height: 20
                     }
@@ -150,7 +157,7 @@ Popup {
 
                     Text {
                         text: qsTr("Cross-Platform File Storage Policy")
-                        color: detailPage.theme.onSurface
+                        color: detailPage.theme.textPrimary
                         font.pixelSize: 22
                         font.weight: Font.DemiBold
                         wrapMode: Text.WordWrap
@@ -159,7 +166,7 @@ Popup {
 
                     Text {
                         text: qsTr("Pustak Reader adapts how books and notes are persisted to match the storage guarantees of each target platform without duplicating files unnecessarily.")
-                        color: detailPage.theme.onSurfaceVariant
+                        color: detailPage.theme.textSecondary
                         font.pixelSize: 14
                         lineHeight: 1.45
                         wrapMode: Text.WordWrap
@@ -195,7 +202,7 @@ Popup {
                                 }
                                 Text {
                                     text: qsTr("Selected EPUB, MOBI, and PDF files are copied into ~/Documents/PustakReader/Books/ for reliable offline access.")
-                                    color: detailPage.theme.onSurfaceVariant
+                                    color: detailPage.theme.textSecondary
                                     font.pixelSize: 13
                                     lineHeight: 1.4
                                     wrapMode: Text.WordWrap
@@ -210,7 +217,7 @@ Popup {
                                 spacing: 4
                                 Text {
                                     text: qsTr("Android — App-Specific Directory")
-                                    color: detailPage.theme.onSurface
+                                    color: detailPage.theme.textPrimary
                                     font.pixelSize: 14
                                     font.weight: Font.DemiBold
                                     wrapMode: Text.WordWrap
@@ -218,7 +225,7 @@ Popup {
                                 }
                                 Text {
                                     text: qsTr("Copies selected books into /Android/data/io.pustakreader.app/files/Books/.")
-                                    color: detailPage.theme.onSurfaceVariant
+                                    color: detailPage.theme.textSecondary
                                     font.pixelSize: 13
                                     lineHeight: 1.4
                                     wrapMode: Text.WordWrap
@@ -233,7 +240,7 @@ Popup {
                                 spacing: 4
                                 Text {
                                     text: qsTr("Web — Path Reference Only")
-                                    color: detailPage.theme.onSurface
+                                    color: detailPage.theme.textPrimary
                                     font.pixelSize: 14
                                     font.weight: Font.DemiBold
                                     wrapMode: Text.WordWrap
@@ -241,7 +248,7 @@ Popup {
                                 }
                                 Text {
                                     text: qsTr("The browser build never keeps duplicate book binaries in storage; only file paths and lightweight metadata are stored.")
-                                    color: detailPage.theme.onSurfaceVariant
+                                    color: detailPage.theme.textSecondary
                                     font.pixelSize: 13
                                     lineHeight: 1.4
                                     wrapMode: Text.WordWrap
@@ -256,7 +263,7 @@ Popup {
                                 spacing: 4
                                 Text {
                                     text: qsTr("Standalone Notes Files (.md)")
-                                    color: detailPage.theme.onSurface
+                                    color: detailPage.theme.textPrimary
                                     font.pixelSize: 14
                                     font.weight: Font.DemiBold
                                     wrapMode: Text.WordWrap
@@ -264,7 +271,7 @@ Popup {
                                 }
                                 Text {
                                     text: qsTr("Every reading note is written as an individual Markdown (.md) file linked to its book and page.")
-                                    color: detailPage.theme.onSurfaceVariant
+                                    color: detailPage.theme.textSecondary
                                     font.pixelSize: 13
                                     lineHeight: 1.4
                                     wrapMode: Text.WordWrap
@@ -283,14 +290,14 @@ Popup {
 
                     Text {
                         text: qsTr("Pustak Reader")
-                        color: detailPage.theme.onSurface
+                        color: detailPage.theme.textPrimary
                         font.pixelSize: 24
                         font.weight: Font.DemiBold
                     }
 
                     Text {
                         text: qsTr("Pustak Reader is a calm, distraction-free ebook reader crafted with Material Design 3 principles for Web, Android, and Linux. It supports EPUB, MOBI, and PDF with adaptive 1-page and 2-page layouts, customizable typography and paper themes, dark night reading mode, page animations, swipe gestures, highlights, brightness controls, and standalone Markdown note files.")
-                        color: detailPage.theme.onSurfaceVariant
+                        color: detailPage.theme.textSecondary
                         font.pixelSize: 14
                         lineHeight: 1.5
                         wrapMode: Text.WordWrap
@@ -306,7 +313,7 @@ Popup {
 
                     Text {
                         text: qsTr("GNU General Public License v3.0")
-                        color: detailPage.theme.onSurface
+                        color: detailPage.theme.textPrimary
                         font.pixelSize: 22
                         font.weight: Font.DemiBold
                         wrapMode: Text.WordWrap
@@ -338,7 +345,7 @@ Popup {
 
                             Text {
                                 text: qsTr("Pustak Reader is free and open-source software licensed under the GNU General Public License, version 3 (GPLv3), or any later version published by the Free Software Foundation.")
-                                color: detailPage.theme.onSurface
+                                color: detailPage.theme.textPrimary
                                 font.pixelSize: 13
                                 font.weight: Font.Medium
                                 lineHeight: 1.45
@@ -348,7 +355,7 @@ Popup {
 
                             Text {
                                 text: qsTr("• Run the application on Web, Android, or Linux for any purpose.\n• Study and modify the source code to fit your reading workflow.\n• Share original or modified copies under the same GPLv3 license with source access.\n• Provided as-is without express or implied warranty.")
-                                color: detailPage.theme.onSurfaceVariant
+                                color: detailPage.theme.textSecondary
                                 font.pixelSize: 13
                                 lineHeight: 1.5
                                 wrapMode: Text.WordWrap
@@ -374,7 +381,7 @@ Popup {
 
                     Text {
                         text: qsTr("Qt 6 / QML Multi-Platform Source")
-                        color: detailPage.theme.onSurface
+                        color: detailPage.theme.textPrimary
                         font.pixelSize: 22
                         font.weight: Font.DemiBold
                         wrapMode: Text.WordWrap
@@ -383,7 +390,7 @@ Popup {
 
                     Text {
                         text: qsTr("Native Qt 6 Quick & C++ implementation for Debian Linux (amd64 / arm64) and Android (arm64-v8a / armeabi-v7a).")
-                        color: detailPage.theme.onSurfaceVariant
+                        color: detailPage.theme.textSecondary
                         font.pixelSize: 13
                         lineHeight: 1.45
                         wrapMode: Text.WordWrap
@@ -430,7 +437,7 @@ Popup {
 
                                 Text {
                                     text: modelData.summary
-                                    color: detailPage.theme.onSurfaceVariant
+                                    color: detailPage.theme.textSecondary
                                     font.pixelSize: 12
                                     lineHeight: 1.35
                                     wrapMode: Text.WordWrap

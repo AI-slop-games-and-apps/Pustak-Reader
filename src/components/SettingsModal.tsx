@@ -99,7 +99,7 @@ function M3Switch({
         <span
           className={`inline-block rounded-full transition-transform ${
             checked
-              ? 'h-6 w-6 translate-x-6 bg-white shadow-xs'
+              ? 'h-6 w-6 translate-x-6 bg-[var(--m3-on-primary)] shadow-xs'
               : 'h-4 w-4 translate-x-1.5 bg-[var(--m3-outline)]'
           }`}
         />
@@ -473,7 +473,7 @@ export function SettingsModal({
                           systemAccentHex ??
                           (effectiveDarkMode ? '#93d5b2' : '#2f5d46'),
                       }}
-                      className="h-4 w-4 shrink-0 rounded-full border border-black/15"
+                      className="h-4 w-4 shrink-0 rounded-full border border-[var(--m3-outline-variant)]"
                       aria-hidden="true"
                     />
                     <span className="text-xs sm:text-sm font-semibold truncate">
@@ -511,7 +511,7 @@ export function SettingsModal({
                       >
                         <span
                           style={{ backgroundColor: displaySwatch }}
-                          className="h-4 w-4 shrink-0 rounded-full border border-black/15"
+                          className="h-4 w-4 shrink-0 rounded-full border border-[var(--m3-outline-variant)]"
                           aria-hidden="true"
                         />
                         <span className="truncate">{opt.label}</span>

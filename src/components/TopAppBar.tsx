@@ -30,13 +30,13 @@ export function TopAppBar({
         <button
           type="button"
           onClick={() => onSelectSection('library')}
-          className="text-base sm:text-xl font-bold tracking-tight text-[var(--m3-on-surface)] whitespace-nowrap shrink-0 rounded-lg py-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--m3-primary)]"
+          className="text-[15px] sm:text-xl font-bold tracking-tight text-[var(--m3-on-surface)] whitespace-nowrap shrink-0 rounded-lg py-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--m3-primary)]"
         >
           Pustak Reader
         </button>
 
         {/* Zone 2: Clean single-line text navigation links */}
-        <nav aria-label="Primary" className="flex items-center gap-5 sm:gap-8">
+        <nav aria-label="Primary" className="flex items-center gap-3.5 sm:gap-8">
           {navItems.map((item) => {
             const isActive = activeSection === item.id;
             return (
@@ -45,7 +45,7 @@ export function TopAppBar({
                 type="button"
                 onClick={() => onSelectSection(item.id)}
                 aria-current={isActive ? 'page' : undefined}
-                className={`relative py-2 text-sm font-medium whitespace-nowrap shrink-0 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--m3-primary)] ${
+                className={`relative py-2 text-[13px] sm:text-sm font-medium whitespace-nowrap shrink-0 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--m3-primary)] ${
                   isActive
                     ? 'text-[var(--m3-primary)] font-semibold'
                     : 'text-[var(--m3-on-surface-variant)] hover:text-[var(--m3-on-surface)]'
@@ -71,12 +71,12 @@ export function TopAppBar({
             data-testid="top-bar-theme-toggle"
             aria-label={effectiveDarkMode ? 'Switch to light mode' : 'Switch to dark mode'}
             title={effectiveDarkMode ? 'Switch to light mode' : 'Switch to dark mode'}
-            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-[var(--m3-on-surface-variant)] transition-colors hover:bg-[var(--m3-surface-high)] hover:text-[var(--m3-on-surface)] active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--m3-primary)]"
+            className="flex h-9 w-9 sm:h-11 sm:w-11 items-center justify-center rounded-full text-[var(--m3-on-surface-variant)] transition-colors hover:bg-[var(--m3-surface-high)] hover:text-[var(--m3-on-surface)] active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--m3-primary)]"
           >
             {effectiveDarkMode ? (
-              <Sun className="h-5 w-5" aria-hidden="true" />
+              <Sun className="h-[19px] w-[19px] sm:h-5 sm:w-5" aria-hidden="true" />
             ) : (
-              <Moon className="h-5 w-5" aria-hidden="true" />
+              <Moon className="h-[19px] w-[19px] sm:h-5 sm:w-5" aria-hidden="true" />
             )}
           </button>
 
@@ -85,9 +85,9 @@ export function TopAppBar({
             onClick={onOpenSettings}
             aria-label="Open settings"
             title="Settings"
-            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-[var(--m3-on-surface-variant)] transition-colors hover:bg-[var(--m3-surface-high)] hover:text-[var(--m3-on-surface)] active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--m3-primary)]"
+            className="flex h-9 w-9 sm:h-11 sm:w-11 items-center justify-center rounded-full text-[var(--m3-on-surface-variant)] transition-colors hover:bg-[var(--m3-surface-high)] hover:text-[var(--m3-on-surface)] active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--m3-primary)]"
           >
-            <Settings className="h-5 w-5" aria-hidden="true" />
+            <Settings className="h-[19px] w-[19px] sm:h-5 sm:w-5" aria-hidden="true" />
           </button>
         </div>
       </div>
