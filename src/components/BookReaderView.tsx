@@ -21,6 +21,7 @@ import {
   SunMedium,
   Trash2,
   Unlock,
+  Volume2,
   X,
   ZoomIn,
 } from 'lucide-react';
@@ -30,6 +31,22 @@ import {
   HighlightSelectionOverlay,
   type SelectionHandleGeometry,
 } from './HighlightSelectionOverlay';
+import { TtsPlayerBar } from './TtsPlayerBar';
+import { TtsSetupModal } from './TtsSetupModal';
+import {
+  startOfflineTtsSession,
+  type OfflineTtsSession,
+} from '../lib/offlineTtsEngine';
+import {
+  applyBottomBarTtsIconClick,
+  applyStopTtsAction,
+  extractReadableSpreadText,
+  INITIAL_TTS_UI_STATE,
+  isTtsAudioActive,
+  nextTtsSpeedPreset,
+  resolveAutoAdvanceTarget,
+  type TtsUiState,
+} from '../lib/ttsController';
 import { searchBookPages } from '../lib/bookSearch';
 import {
   buildParagraphHighlightSegments,
@@ -255,6 +272,12 @@ export function BookReaderView({
   const [showZoomPopover, setShowZoomPopover] = useState(false);
   const [showSearchMenu, setShowSearchMenu] = useState(false);
   const [showBookmarksPopover, setShowBookmarksPopover] = useState(false);
+  const [ttsState, setTtsState] = useState<TtsUiState>(INITIAL_TTS_UI_STATE);
+  const ttsSessionRef = useRef<OfflineTtsSession | null>(null);
+  const ttsAutoAdvancePendingRef = useRef(false);
+  const ttsActivePageRef = useRef<number | null>(null);
+  const ttsStateRef = useRef<TtsUiState>(ttsState);
+  ttsStateRef.current = ttsState;
   const [searchInput, setSearchInput] = useState('');
   const [submittedQuery, setSubmittedQuery] = useState('');
   const [activeMatchIdx, setActiveMatchIdx] = useState(0);
@@ -461,6 +484,233 @@ export function BookReaderView({
     },
     [book.currentPage, pages.length, spreadMode, triggerPageChange]
   );
+
+  const stopTtsSession = useCallback(() => {
+    ttsAutoAdvancePendingRef.current = false;
+    ttsActivePageRef.current = null;
+    if (ttsSessionRef.current) {
+      ttsSessionRef.current.stop();
+      ttsSessionRef.current = null;
+    }
+  }, []);
+
+  const startTtsForIndices = useCallback(
+    (
+      pageIndices: number[],
+      anchorPage: number,
+      overrideSettings?: Partial<ReaderSettings>,
+      preserveHiddenBar = false
+    ) => {
+      stopTtsSession();
+
+      const engine = overrideSettings?.ttsEngine ?? settings.ttsEngine;
+      const voiceId = overrideSettings?.ttsVoiceId ?? settings.ttsVoiceId;
+      const rate = overrideSettings?.ttsRate ?? settings.ttsRate;
+      const autoAdvance = overrideSettings?.ttsAutoAdvance ?? settings.ttsAutoAdvance;
+
+      setTtsState((prev) => ({
+        ...prev,
+        setupOpen: false,
+        barVisible: preserveHiddenBar ? prev.barVisible : true,
+        phase: 'extracting',
+        progress: 0.05,
+        statusText: book.format === 'pdf' ? 'Detecting PDF text…' : 'Generating audio…',
+        warningMessage: null,
+      }));
+
+      const extracted = extractReadableSpreadText(pages, pageIndices, book.format);
+      if (extracted.isImageOnlyPdf || extracted.chunks.length === 0) {
+        setTtsState((prev) => ({
+          ...prev,
+          setupOpen: false,
+          barVisible: true,
+          phase: 'warning',
+          progress: 0,
+          statusText:
+            book.format === 'pdf'
+              ? 'No selectable text on this PDF page'
+              : 'No readable text on this page',
+          warningMessage:
+            book.format === 'pdf'
+              ? 'This PDF page appears to be an image-only scan with no selectable text.'
+              : 'This page does not contain readable text.',
+        }));
+        return;
+      }
+
+      ttsActivePageRef.current = anchorPage;
+      const pageDesc =
+        pageIndices.length === 2
+          ? `Pages ${pageIndices[0] + 1}–${pageIndices[1] + 1} of ${pages.length}`
+          : `Page ${(pageIndices[0] ?? anchorPage) + 1} of ${pages.length}`;
+
+      setTtsState((prev) => ({
+        ...prev,
+        setupOpen: false,
+        barVisible: preserveHiddenBar ? prev.barVisible : true,
+        phase: 'generating',
+        progress: 0.08,
+        statusText: 'Generating audio…',
+        warningMessage: null,
+      }));
+
+      ttsSessionRef.current = startOfflineTtsSession({
+        chunks: extracted.chunks,
+        engine,
+        voiceId,
+        rate,
+        onGeneratingProgress: (ratio) => {
+          setTtsState((prev) =>
+            prev.phase === 'generating'
+              ? {
+                  ...prev,
+                  progress: ratio,
+                  statusText: 'Generating audio…',
+                }
+              : prev
+          );
+        },
+        onPlaybackStart: () => {
+          setTtsState((prev) => ({
+            ...prev,
+            phase: 'playing',
+            progress: 0,
+            statusText: `Reading ${pageDesc}`,
+            warningMessage: null,
+          }));
+        },
+        onPlaybackProgress: (ratio) => {
+          setTtsState((prev) =>
+            prev.phase === 'playing'
+              ? {
+                  ...prev,
+                  progress: ratio,
+                  statusText: `Reading ${pageDesc}`,
+                }
+              : prev
+          );
+        },
+        onComplete: () => {
+          ttsSessionRef.current = null;
+          const nextPage = resolveAutoAdvanceTarget(
+            anchorPage,
+            pages.length,
+            spreadMode,
+            autoAdvance
+          );
+          if (nextPage !== null) {
+            ttsAutoAdvancePendingRef.current = true;
+            triggerPageChange(nextPage, 'next');
+          } else {
+            ttsActivePageRef.current = null;
+            setTtsState({
+              ...INITIAL_TTS_UI_STATE,
+            });
+          }
+        },
+        onError: (message) => {
+          ttsSessionRef.current = null;
+          ttsActivePageRef.current = null;
+          setTtsState((prev) => ({
+            ...prev,
+            barVisible: true,
+            phase: 'error',
+            progress: 0,
+            statusText: 'Offline TTS unavailable',
+            warningMessage: message,
+          }));
+        },
+      });
+    },
+    [
+      book.format,
+      pages,
+      settings.ttsAutoAdvance,
+      settings.ttsEngine,
+      settings.ttsRate,
+      settings.ttsVoiceId,
+      spreadMode,
+      stopTtsSession,
+      triggerPageChange,
+    ]
+  );
+
+  // Stop offline TTS cleanly when switching books or leaving the reader
+  useEffect(() => {
+    return () => {
+      stopTtsSession();
+    };
+  }, [book.id, stopTtsSession]);
+
+  // Apply live speed updates to the active TTS session
+  useEffect(() => {
+    ttsSessionRef.current?.updateRate(settings.ttsRate);
+  }, [settings.ttsRate]);
+
+  // Continue reading seamlessly on page change (continuous auto-advance or manual page turn while playing)
+  useEffect(() => {
+    if (ttsAutoAdvancePendingRef.current) {
+      ttsAutoAdvancePendingRef.current = false;
+      startTtsForIndices(visibleIndices, book.currentPage, undefined, true);
+      return;
+    }
+    if (
+      isTtsAudioActive(ttsStateRef.current.phase) &&
+      ttsActivePageRef.current !== null &&
+      ttsActivePageRef.current !== book.currentPage
+    ) {
+      startTtsForIndices(visibleIndices, book.currentPage, undefined, true);
+    }
+  }, [book.currentPage, startTtsForIndices, visibleIndices]);
+
+  const handleBottomBarTtsClick = () => {
+    setShowBrightnessPopover(false);
+    setShowZoomPopover(false);
+    setShowHighlightColorPopover(false);
+    setShowSearchMenu(false);
+    setShowBookmarksPopover(false);
+
+    const { nextState, shouldAutoStart } = applyBottomBarTtsIconClick(
+      ttsState,
+      settings.ttsConfigured
+    );
+    setTtsState(nextState);
+    if (shouldAutoStart) {
+      startTtsForIndices(visibleIndices, book.currentPage);
+    }
+  };
+
+  const handleTtsStartOrStop = () => {
+    if (isTtsAudioActive(ttsState.phase)) {
+      stopTtsSession();
+      setTtsState((prev) => applyStopTtsAction(prev));
+      return;
+    }
+    startTtsForIndices(visibleIndices, book.currentPage);
+  };
+
+  const handleTtsSetupComplete = (patch: Partial<ReaderSettings>) => {
+    onUpdateSettings(patch);
+    startTtsForIndices(visibleIndices, book.currentPage, patch);
+  };
+
+  const handleTtsCycleSpeed = () => {
+    const nextRate = nextTtsSpeedPreset(settings.ttsRate);
+    onUpdateSettings({ ttsRate: nextRate });
+  };
+
+  const handleTtsSkipNextPage = () => {
+    const nextTarget = resolveAutoAdvanceTarget(
+      book.currentPage,
+      pages.length,
+      spreadMode,
+      true
+    );
+    if (nextTarget !== null) {
+      ttsAutoAdvancePendingRef.current = true;
+      triggerPageChange(nextTarget, 'next');
+    }
+  };
 
   // Keyboard navigation (Left/Right arrows, PageUp/PageDown, Escape)
   useEffect(() => {
@@ -2460,11 +2710,26 @@ export function BookReaderView({
         </div>
       </main>
 
-      {/* Material 3 Bottom Reader Toolbar (Highlighting, Notes, Brightness, Pagination) */}
+      {/* Floating Offline TTS Progress Bar (anchored cleanly above the bottom reader bar) */}
+      {ttsState.barVisible && (
+        <div className="fixed inset-x-0 bottom-[60px] sm:bottom-[68px] z-35 pointer-events-auto">
+          <TtsPlayerBar
+            state={ttsState}
+            engineId={settings.ttsEngine}
+            rate={settings.ttsRate}
+            canSkipNextPage={canGoNext}
+            onStartOrStop={handleTtsStartOrStop}
+            onCycleSpeed={handleTtsCycleSpeed}
+            onSkipNextPage={handleTtsSkipNextPage}
+          />
+        </div>
+      )}
+
+      {/* Material 3 Bottom Reader Toolbar (Highlighting, Notes, Brightness, Zoom, TTS, Pagination) */}
       <div className="fixed inset-x-0 bottom-0 z-30 border-t border-[var(--m3-outline-variant)]/60 bg-[var(--m3-surface-low)]/95 backdrop-blur-md">
-        <div className="mx-auto flex h-14 sm:h-16 max-w-5xl flex-nowrap items-center justify-between gap-1 sm:gap-2 px-2 sm:px-6">
-          {/* Left Tools: Highlight, Notes, Brightness, Zoom */}
-          <div className="flex items-center gap-1 sm:gap-2">
+        <div className="mx-auto flex h-14 sm:h-16 max-w-5xl flex-nowrap items-center justify-between gap-1 sm:gap-2 px-1.5 sm:px-6">
+          {/* Left Tools: Highlight, Notes, Brightness, Zoom, TTS */}
+          <div className="flex items-center gap-1 sm:gap-2 min-w-0">
             <div className="relative">
               <button
                 ref={highlightButtonRef}
@@ -2480,7 +2745,7 @@ export function BookReaderView({
                 aria-expanded={showHighlightColorPopover}
                 aria-pressed={highlightMode}
                 aria-label="Highlight"
-                className={`relative inline-flex h-[40px] w-[40px] sm:h-auto sm:w-auto sm:min-h-[44px] sm:min-w-[44px] items-center justify-center gap-2 rounded-full sm:px-4 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap ${
+                className={`relative inline-flex h-[36px] w-[36px] sm:h-auto sm:w-auto sm:min-h-[44px] sm:min-w-[44px] items-center justify-center gap-2 rounded-full sm:px-4 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap ${
                   highlightMode || showHighlightColorPopover
                     ? 'bg-[var(--m3-primary)] text-[var(--m3-on-primary)] font-semibold'
                     : 'bg-[var(--m3-surface-container)] text-[var(--m3-on-surface)] hover:bg-[var(--m3-surface-high)]'
@@ -2584,7 +2849,7 @@ export function BookReaderView({
               }}
               aria-expanded={showNotesDrawer}
               aria-label={notes.length > 0 ? `Notes (${notes.length})` : 'Notes'}
-              className={`inline-flex h-[40px] sm:h-auto sm:min-h-[44px] min-w-[40px] sm:min-w-[44px] items-center justify-center gap-1 sm:gap-2 rounded-full px-2.5 sm:px-4 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap ${
+              className={`inline-flex h-[36px] sm:h-auto sm:min-h-[44px] min-w-[36px] sm:min-w-[44px] items-center justify-center gap-1 sm:gap-2 rounded-full px-2 sm:px-4 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap ${
                 showNotesDrawer
                   ? 'bg-[var(--m3-primary)] text-[var(--m3-on-primary)] font-semibold'
                   : 'bg-[var(--m3-surface-container)] text-[var(--m3-on-surface)] hover:bg-[var(--m3-surface-high)]'
@@ -2611,7 +2876,7 @@ export function BookReaderView({
                 }}
                 aria-expanded={showBrightnessPopover}
                 aria-label="Adjust reading brightness"
-                className={`inline-flex h-[40px] w-[40px] sm:h-auto sm:w-auto sm:min-h-[44px] items-center justify-center gap-1.5 sm:gap-2 rounded-full sm:px-4 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap ${
+                className={`inline-flex h-[36px] w-[36px] sm:h-auto sm:w-auto sm:min-h-[44px] items-center justify-center gap-1.5 sm:gap-2 rounded-full sm:px-4 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap ${
                   showBrightnessPopover
                     ? 'bg-[var(--m3-secondary-container)] text-[var(--m3-on-secondary-container)] font-semibold'
                     : 'bg-[var(--m3-surface-container)] text-[var(--m3-on-surface)] hover:bg-[var(--m3-surface-high)]'
@@ -2699,7 +2964,7 @@ export function BookReaderView({
                 }}
                 aria-expanded={showZoomPopover}
                 aria-label={`Adjust page zoom (${zoomPercent}%)`}
-                className={`inline-flex h-[40px] sm:h-auto sm:min-h-[44px] items-center justify-center gap-1 sm:gap-2 rounded-full px-2.5 sm:px-4 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap ${
+                className={`inline-flex h-[36px] sm:h-auto sm:min-h-[44px] items-center justify-center gap-1 sm:gap-2 rounded-full px-2 sm:px-4 text-[11px] sm:text-sm font-medium transition-colors whitespace-nowrap ${
                   showZoomPopover || Math.abs(zoomFactor - 1) > 0.01
                     ? 'bg-[var(--m3-secondary-container)] text-[var(--m3-on-secondary-container)] font-semibold'
                     : 'bg-[var(--m3-surface-container)] text-[var(--m3-on-surface)] hover:bg-[var(--m3-surface-high)]'
@@ -2822,10 +3087,47 @@ export function BookReaderView({
                 </span>
               </button>
             )}
+
+            {/* Offline Text-to-Speech (Read Aloud) Button */}
+            <button
+              type="button"
+              onClick={handleBottomBarTtsClick}
+              data-testid="reader-tts-button"
+              aria-expanded={ttsState.barVisible || ttsState.setupOpen}
+              aria-pressed={isTtsAudioActive(ttsState.phase)}
+              aria-label={
+                isTtsAudioActive(ttsState.phase)
+                  ? ttsState.barVisible
+                    ? 'Hide Read Aloud bar (audio continues)'
+                    : 'Show Read Aloud bar (audio playing)'
+                  : 'Read Aloud (Offline Text-to-Speech)'
+              }
+              title={
+                isTtsAudioActive(ttsState.phase)
+                  ? ttsState.barVisible
+                    ? 'Hide TTS bar while audio keeps playing'
+                    : 'Show TTS playback bar'
+                  : 'Offline Text-to-Speech (Read Aloud)'
+              }
+              className={`relative inline-flex h-[36px] w-[36px] sm:h-auto sm:w-auto sm:min-h-[44px] sm:min-w-[44px] items-center justify-center gap-1.5 rounded-full sm:px-3.5 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap ${
+                ttsState.barVisible || ttsState.setupOpen || isTtsAudioActive(ttsState.phase)
+                  ? 'bg-[var(--m3-primary)] text-[var(--m3-on-primary)] font-semibold'
+                  : 'bg-[var(--m3-surface-container)] text-[var(--m3-on-surface)] hover:bg-[var(--m3-surface-high)]'
+              }`}
+            >
+              <Volume2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span className="hidden lg:inline">Read Aloud</span>
+              {isTtsAudioActive(ttsState.phase) && !ttsState.barVisible && (
+                <span
+                  aria-hidden="true"
+                  className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-white ring-2 ring-[var(--m3-primary)] animate-pulse"
+                />
+              )}
+            </button>
           </div>
 
           {/* Right Controls: Page Scrubber & Prev/Next Buttons */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
             <input
               type="range"
               min={0}
@@ -2841,7 +3143,7 @@ export function BookReaderView({
             <span className="hidden sm:inline text-xs text-[var(--m3-on-surface-variant)] tabular-nums min-w-[92px] text-right">
               {pageLabel}
             </span>
-            <span className="sm:hidden text-xs text-[var(--m3-on-surface-variant)] tabular-nums px-1">
+            <span className="sm:hidden text-[11px] text-[var(--m3-on-surface-variant)] tabular-nums px-0.5">
               {(visibleIndices[0] ?? 0) + 1}/{pages.length}
             </span>
 
@@ -2856,7 +3158,7 @@ export function BookReaderView({
               aria-disabled={!canGoPrev}
               aria-label="Previous page (long press for search and page slider)"
               title="Previous page · Long-press for search & page slider"
-              className={`flex h-[40px] w-[40px] sm:h-[44px] sm:w-[44px] select-none items-center justify-center rounded-full bg-[var(--m3-surface-container)] text-[var(--m3-on-surface)] transition-colors hover:bg-[var(--m3-surface-high)] ${
+              className={`flex h-[36px] w-[36px] sm:h-[44px] sm:w-[44px] select-none items-center justify-center rounded-full bg-[var(--m3-surface-container)] text-[var(--m3-on-surface)] transition-colors hover:bg-[var(--m3-surface-high)] ${
                 !canGoPrev ? 'opacity-40' : ''
               }`}
             >
@@ -2874,7 +3176,7 @@ export function BookReaderView({
               aria-disabled={!canGoNext}
               aria-label="Next page (long press for search and page slider)"
               title="Next page · Long-press for search & page slider"
-              className={`flex h-[40px] w-[40px] sm:h-[44px] sm:w-[44px] select-none items-center justify-center rounded-full bg-[var(--m3-primary)] text-[var(--m3-on-primary)] transition-opacity hover:opacity-95 ${
+              className={`flex h-[36px] w-[36px] sm:h-[44px] sm:w-[44px] select-none items-center justify-center rounded-full bg-[var(--m3-primary)] text-[var(--m3-on-primary)] transition-opacity hover:opacity-95 ${
                 !canGoNext ? 'opacity-40' : ''
               }`}
             >
@@ -3146,6 +3448,13 @@ export function BookReaderView({
           onAddNote={handleSelectionAddNote}
         />
       )}
+      {/* Offline TTS Setup Modal (shown on first tap before TTS is configured) */}
+      <TtsSetupModal
+        isOpen={ttsState.setupOpen}
+        settings={settings}
+        onClose={() => setTtsState((prev) => ({ ...prev, setupOpen: false }))}
+        onCompleteSetup={handleTtsSetupComplete}
+      />
     </div>
   );
 }

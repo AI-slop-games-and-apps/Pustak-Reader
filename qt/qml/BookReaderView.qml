@@ -64,6 +64,11 @@ Item {
     property string editingBookmarkId: ""
     property string editingBookmarkDraft: ""
 
+    property bool ttsBarVisible: false
+    property bool ttsAutoAdvancePending: false
+    property string ttsSetupEngine: settings.ttsEngine || "system"
+    property real ttsSetupRate: Number(settings.ttsRate || 1.0)
+
     readonly property bool isCurrentPageBookmarked: {
         if (!bookBookmarks || bookBookmarks.length === 0) return false
         for (var i = 0; i < bookBookmarks.length; i++) {
@@ -74,6 +79,123 @@ Item {
 
     signal backRequested()
     signal openSettings()
+
+    function formatTtsRateLabel(rateVal) {
+        var r = Math.max(0.75, Math.min(2.0, Number(rateVal || 1.0)))
+        var rounded = Math.round(r * 20) / 20
+        return (Math.abs(rounded - Math.round(rounded)) < 0.001 ? rounded.toFixed(1) : String(rounded)) + "×"
+    }
+
+    function startTtsForCurrentPage(preserveHiddenBar) {
+        if (!book || !book.bookId) return
+        if (!preserveHiddenBar) {
+            ttsBarVisible = true
+        }
+        var isPdf = book.format === "pdf"
+        var pageText = bookManager.extractPageTextForTts(book.bookId, currentPage)
+        var pageDesc = qsTr("Page %1 of %2").arg(currentPage + 1).arg(totalPageCount)
+        if (twoPageMode && currentPage + 1 < totalPageCount) {
+            var rightText = bookManager.extractPageTextForTts(book.bookId, currentPage + 1)
+            if (rightText && rightText.length > 0) {
+                pageText = pageText && pageText.length > 0 ? (pageText + "\n\n" + rightText) : rightText
+            }
+            pageDesc = qsTr("Pages %1–%2 of %3").arg(currentPage + 1).arg(currentPage + 2).arg(totalPageCount)
+        }
+        ttsManager.speakPageText(
+            pageText,
+            settings.ttsEngine || "system",
+            settings.ttsVoiceId || "",
+            Number(settings.ttsRate || 1.0),
+            pageDesc,
+            isPdf
+        )
+    }
+
+    function handleBottomBarTtsClick() {
+        brightnessPopup.close()
+        zoomPopup.close()
+        highlightColorPopup.close()
+        bookmarksPopup.close()
+        searchMenuPopup.close()
+
+        if (!settings.ttsConfigured) {
+            ttsSetupEngine = settings.ttsEngine || "system"
+            ttsSetupRate = Number(settings.ttsRate || 1.0)
+            ttsSetupPopup.visible ? ttsSetupPopup.close() : ttsSetupPopup.open()
+            return
+        }
+
+        if (ttsBarVisible) {
+            if (ttsManager.active) {
+                // Hide popup while keeping audio playing in the background
+                ttsBarVisible = false
+            } else {
+                // Audio is not playing -> close popup cleanly
+                ttsManager.stop()
+                ttsBarVisible = false
+            }
+            return
+        }
+
+        // Bar is hidden or closed -> reveal it
+        ttsBarVisible = true
+        if (!ttsManager.active) {
+            startTtsForCurrentPage(false)
+        }
+    }
+
+    function handleTtsStartOrStop() {
+        if (ttsManager.active) {
+            ttsAutoAdvancePending = false
+            ttsManager.stop()
+            ttsBarVisible = false
+            return
+        }
+        startTtsForCurrentPage(false)
+    }
+
+    function cycleTtsSpeed() {
+        var presets = [0.75, 1.0, 1.25, 1.5, 1.75, 2.0]
+        var cur = Number(settings.ttsRate || 1.0)
+        var next = presets[0]
+        for (var i = 0; i < presets.length; i++) {
+            if (presets[i] > cur + 0.01) {
+                next = presets[i]
+                break
+            }
+        }
+        settings.ttsRate = next
+        ttsManager.updateRate(next)
+    }
+
+    Component.onDestruction: {
+        ttsAutoAdvancePending = false
+        ttsManager.stop()
+    }
+
+    Connections {
+        target: ttsManager
+        function onPagePlaybackFinished() {
+            if (!readerRoot.settings.ttsAutoAdvance) {
+                readerRoot.ttsBarVisible = false
+                return
+            }
+            var step = readerRoot.twoPageMode ? 2 : 1
+            if (readerRoot.currentPage + step < readerRoot.totalPageCount) {
+                readerRoot.ttsAutoAdvancePending = true
+                readerRoot.stepPage(step)
+            } else {
+                readerRoot.ttsBarVisible = false
+            }
+        }
+    }
+
+    onCurrentPageChanged: {
+        if (ttsAutoAdvancePending) {
+            ttsAutoAdvancePending = false
+            startTtsForCurrentPage(true)
+        }
+    }
 
     function refreshBookmarks() {
         if (!book || !book.bookId) {
@@ -3435,6 +3557,195 @@ Item {
             }
         }
 
+        // Floating Bottom Offline TTS Progress Bar (docked above bottom toolbar)
+        Rectangle {
+            id: ttsFloatingBar
+            visible: readerRoot.ttsBarVisible
+            Layout.fillWidth: true
+            Layout.leftMargin: readerRoot.width < 640 ? 10 : 18
+            Layout.rightMargin: readerRoot.width < 640 ? 10 : 18
+            Layout.bottomMargin: 6
+            implicitHeight: ttsBarRow.implicitHeight + 18
+            radius: 18
+            color: readerRoot.theme.surface
+            border.width: 1
+            border.color: readerRoot.theme.outlineVariant
+
+            RowLayout {
+                id: ttsBarRow
+                anchors.fill: parent
+                anchors.leftMargin: 12
+                anchors.rightMargin: 10
+                anchors.topMargin: 9
+                anchors.bottomMargin: 9
+                spacing: 10
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 6
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 6
+
+                        M3Icon {
+                            name: "shield"
+                            iconColor: (ttsManager.phase === "warning" || ttsManager.phase === "error") ? "#d97706" : readerRoot.theme.primary
+                            width: 15
+                            height: 15
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            text: ttsManager.statusText && ttsManager.statusText.length > 0
+                                ? ttsManager.statusText
+                                : (ttsManager.active ? qsTr("Generating audio…") : qsTr("Ready to read aloud"))
+                            color: readerRoot.theme.onSurface
+                            font.pixelSize: 12
+                            font.weight: Font.DemiBold
+                            elide: Text.ElideRight
+                        }
+
+                        // Compact Speed Pill
+                        Rectangle {
+                            implicitWidth: speedBadgeTxt.implicitWidth + 14
+                            implicitHeight: 26
+                            radius: 13
+                            color: readerRoot.theme.surfaceLow
+                            border.width: 1
+                            border.color: readerRoot.theme.outlineVariant
+
+                            Text {
+                                id: speedBadgeTxt
+                                anchors.centerIn: parent
+                                text: readerRoot.formatTtsRateLabel(readerRoot.settings.ttsRate)
+                                color: readerRoot.theme.onSurface
+                                font.pixelSize: 11
+                                font.weight: Font.DemiBold
+                            }
+
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: readerRoot.cycleTtsSpeed()
+                            }
+                        }
+                    }
+
+                    // Progress bar OR image-only PDF warning
+                    RowLayout {
+                        visible: ttsManager.phase !== "warning" && ttsManager.phase !== "error"
+                        Layout.fillWidth: true
+                        spacing: 8
+
+                        Rectangle {
+                            Layout.fillWidth: true
+                            height: 7
+                            radius: 3.5
+                            color: readerRoot.theme.surfaceHighest
+                            clip: true
+
+                            Rectangle {
+                                height: parent.height
+                                radius: 3.5
+                                width: parent.width * Math.max(ttsManager.active ? 0.08 : 0.0, Math.min(1.0, ttsManager.progress))
+                                color: readerRoot.theme.primary
+
+                                Behavior on width {
+                                    NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
+                                }
+                            }
+                        }
+
+                        Text {
+                            text: Math.round(Math.max(0, Math.min(1, ttsManager.progress)) * 100) + "%"
+                            color: readerRoot.theme.onSurfaceVariant
+                            font.pixelSize: 11
+                            font.weight: Font.Medium
+                        }
+                    }
+
+                    RowLayout {
+                        visible: ttsManager.phase === "warning" || ttsManager.phase === "error"
+                        Layout.fillWidth: true
+                        spacing: 8
+
+                        Text {
+                            Layout.fillWidth: true
+                            text: ttsManager.warningMessage
+                            color: readerRoot.theme.onSurfaceVariant
+                            font.pixelSize: 11
+                            elide: Text.ElideRight
+                        }
+
+                        Rectangle {
+                            visible: readerRoot.currentPage + (readerRoot.twoPageMode ? 2 : 1) < readerRoot.totalPageCount
+                            implicitWidth: skipNextTxt.implicitWidth + 16
+                            implicitHeight: 26
+                            radius: 13
+                            color: readerRoot.theme.secondaryContainer
+
+                            Text {
+                                id: skipNextTxt
+                                anchors.centerIn: parent
+                                text: qsTr("Next Page")
+                                color: readerRoot.theme.onSecondaryContainer
+                                font.pixelSize: 11
+                                font.weight: Font.DemiBold
+                            }
+
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    readerRoot.ttsAutoAdvancePending = true
+                                    readerRoot.stepPage(readerRoot.twoPageMode ? 2 : 1)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Far-End Start / Stop Transcription Button
+                Rectangle {
+                    implicitWidth: ttsActionRow.implicitWidth + 20
+                    implicitHeight: 40
+                    radius: 20
+                    color: ttsManager.active ? readerRoot.theme.primary : readerRoot.theme.primaryContainer
+
+                    Row {
+                        id: ttsActionRow
+                        anchors.centerIn: parent
+                        spacing: 6
+
+                        M3Icon {
+                            name: ttsManager.active ? "stop" : "play"
+                            iconColor: ttsManager.active ? readerRoot.theme.onPrimary : readerRoot.theme.onPrimaryContainer
+                            width: 14
+                            height: 14
+                            anchors.verticalCenter: parent.verticalCenter
+                        }
+
+                        Text {
+                            text: ttsManager.active
+                                ? qsTr("Stop")
+                                : (readerRoot.width >= 520 ? qsTr("Start Transcription") : qsTr("Start"))
+                            color: ttsManager.active ? readerRoot.theme.onPrimary : readerRoot.theme.onPrimaryContainer
+                            font.pixelSize: 12
+                            font.weight: Font.DemiBold
+                            anchors.verticalCenter: parent.verticalCenter
+                        }
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: readerRoot.handleTtsStartOrStop()
+                    }
+                }
+            }
+        }
+
         // Bottom Reader Toolbar
         Rectangle {
             Layout.fillWidth: true
@@ -3629,6 +3940,58 @@ Item {
                         anchors.fill: parent
                         cursorShape: Qt.PointingHandCursor
                         onClicked: readerRoot.togglePdfPositionLock()
+                    }
+                }
+
+                // Offline Text-to-Speech (Read Aloud) Button
+                Rectangle {
+                    id: ttsBtn
+                    readonly property bool ttsOn: readerRoot.ttsBarVisible || ttsSetupPopup.visible || ttsManager.active
+                    implicitWidth: ttsBtnRow.implicitWidth + 18
+                    implicitHeight: 40
+                    radius: 20
+                    color: ttsOn ? readerRoot.theme.primary : readerRoot.theme.surfaceLow
+
+                    Row {
+                        id: ttsBtnRow
+                        anchors.centerIn: parent
+                        spacing: 5
+                        M3Icon {
+                            name: "volume"
+                            iconColor: ttsBtn.ttsOn ? readerRoot.theme.onPrimary : readerRoot.theme.onSurface
+                            width: 17
+                            height: 17
+                            anchors.verticalCenter: parent.verticalCenter
+                        }
+                        Text {
+                            visible: readerRoot.width >= 760
+                            text: qsTr("Read Aloud")
+                            color: ttsBtn.ttsOn ? readerRoot.theme.onPrimary : readerRoot.theme.onSurface
+                            font.pixelSize: 12
+                            font.weight: ttsBtn.ttsOn ? Font.DemiBold : Font.Medium
+                            anchors.verticalCenter: parent.verticalCenter
+                        }
+                    }
+
+                    // Active dot when audio keeps playing while TTS bar is hidden
+                    Rectangle {
+                        visible: ttsManager.active && !readerRoot.ttsBarVisible
+                        width: 8
+                        height: 8
+                        radius: 4
+                        anchors.top: parent.top
+                        anchors.right: parent.right
+                        anchors.topMargin: 5
+                        anchors.rightMargin: 5
+                        color: "#ffffff"
+                        border.width: 1.5
+                        border.color: readerRoot.theme.primary
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: readerRoot.handleBottomBarTtsClick()
                     }
                 }
 
@@ -3969,6 +4332,270 @@ Item {
                             anchors.fill: parent
                             cursorShape: Qt.PointingHandCursor
                             onClicked: readerRoot.addNoteFromActiveSelection()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // First-Time Offline TTS Setup Popup (shown before TTS is configured)
+    Popup {
+        id: ttsSetupPopup
+        parent: Overlay.overlay
+        modal: true
+        focus: true
+        padding: 0
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        width: parent ? Math.min(parent.width - 24, 480) : 360
+        height: parent ? Math.min(parent.height * 0.86, ttsSetupCol.implicitHeight + 28) : 520
+        x: parent ? Math.round((parent.width - width) / 2) : 0
+        y: parent ? (parent.width < 640 ? (parent.height - height) : Math.round((parent.height - height) / 2)) : 0
+
+        Overlay.modal: Rectangle {
+            color: Qt.rgba(0, 0, 0, 0.52)
+        }
+
+        background: Rectangle {
+            radius: 26
+            color: readerRoot.theme.surface
+            border.width: 1
+            border.color: readerRoot.theme.outlineVariant
+        }
+
+        contentItem: Flickable {
+            clip: true
+            contentWidth: width
+            contentHeight: ttsSetupCol.implicitHeight + 24
+
+            ColumnLayout {
+                id: ttsSetupCol
+                width: parent.width - 32
+                x: 16
+                y: 14
+                spacing: 14
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 10
+
+                    Rectangle {
+                        width: 40
+                        height: 40
+                        radius: 14
+                        color: readerRoot.theme.primaryContainer
+                        M3Icon {
+                            anchors.centerIn: parent
+                            name: "volume"
+                            iconColor: readerRoot.theme.onPrimaryContainer
+                            width: 20
+                            height: 20
+                        }
+                    }
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 2
+                        Text {
+                            text: qsTr("Set Up Offline Read Aloud")
+                            color: readerRoot.theme.onSurface
+                            font.pixelSize: 17
+                            font.weight: Font.DemiBold
+                        }
+                        Text {
+                            text: qsTr("Choose a local voice model to begin")
+                            color: readerRoot.theme.onSurfaceVariant
+                            font.pixelSize: 12
+                        }
+                    }
+
+                    Rectangle {
+                        width: 40
+                        height: 40
+                        radius: 20
+                        color: closeTtsSetupArea.pressed ? readerRoot.theme.surfaceHigh : "transparent"
+                        M3Icon { anchors.centerIn: parent; name: "close"; iconColor: readerRoot.theme.onSurfaceVariant; width: 18; height: 18 }
+                        MouseArea {
+                            id: closeTtsSetupArea
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: ttsSetupPopup.close()
+                        }
+                    }
+                }
+
+                // Clear Offline Privacy Notice
+                Rectangle {
+                    Layout.fillWidth: true
+                    implicitHeight: setupPrivRow.implicitHeight + 20
+                    radius: 16
+                    color: readerRoot.theme.primaryContainer
+                    border.width: 1
+                    border.color: readerRoot.theme.primary
+
+                    RowLayout {
+                        id: setupPrivRow
+                        anchors.fill: parent
+                        anchors.margins: 10
+                        spacing: 8
+
+                        M3Icon {
+                            name: "shield"
+                            iconColor: readerRoot.theme.onPrimaryContainer
+                            width: 18
+                            height: 18
+                            Layout.alignment: Qt.AlignTop
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 2
+                            Text {
+                                text: qsTr("100% Offline — No audio leaves this device")
+                                color: readerRoot.theme.onPrimaryContainer
+                                font.pixelSize: 12
+                                font.weight: Font.DemiBold
+                                wrapMode: Text.WordWrap
+                                Layout.fillWidth: true
+                            }
+                            Text {
+                                text: qsTr("All text-to-speech runs strictly on your device. No book text or audio is ever uploaded.")
+                                color: readerRoot.theme.onPrimaryContainer
+                                opacity: 0.86
+                                font.pixelSize: 11
+                                wrapMode: Text.WordWrap
+                                Layout.fillWidth: true
+                            }
+                        }
+                    }
+                }
+
+                // Voice Model Picker (Android / OS Built-in default + Piper + Kokoro)
+                Repeater {
+                    model: [
+                        { id: "system", title: qsTr("Android / OS Built-in TTS"), badge: qsTr("Default"), desc: qsTr("Native on-device speech engine. Ready instantly with zero downloads.") },
+                        { id: "piper", title: qsTr("Piper Neural (Offline)"), badge: qsTr("Fast Neural"), desc: qsTr("Lightweight local VITS neural voice models.") },
+                        { id: "kokoro", title: qsTr("Kokoro-82M (Offline)"), badge: qsTr("Studio Neural"), desc: qsTr("Expressive local 82M neural audiobook voice models.") }
+                    ]
+
+                    delegate: Rectangle {
+                        required property var modelData
+                        readonly property bool sel: readerRoot.ttsSetupEngine === modelData.id
+                        Layout.fillWidth: true
+                        implicitHeight: optCol.implicitHeight + 20
+                        radius: 16
+                        color: sel ? readerRoot.theme.secondaryContainer : readerRoot.theme.surfaceLow
+                        border.width: sel ? 1.5 : 1
+                        border.color: sel ? readerRoot.theme.primary : readerRoot.theme.outlineVariant
+
+                        ColumnLayout {
+                            id: optCol
+                            anchors.fill: parent
+                            anchors.margins: 10
+                            spacing: 3
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 6
+                                Text {
+                                    text: modelData.title
+                                    color: sel ? readerRoot.theme.onSecondaryContainer : readerRoot.theme.onSurface
+                                    font.pixelSize: 13
+                                    font.weight: Font.DemiBold
+                                }
+                                Rectangle {
+                                    implicitWidth: optBadge.implicitWidth + 10
+                                    implicitHeight: 19
+                                    radius: 9.5
+                                    color: modelData.id === "system" ? readerRoot.theme.primary : readerRoot.theme.surfaceHighest
+                                    Text {
+                                        id: optBadge
+                                        anchors.centerIn: parent
+                                        text: modelData.badge
+                                        color: modelData.id === "system" ? readerRoot.theme.onPrimary : readerRoot.theme.onSurfaceVariant
+                                        font.pixelSize: 10
+                                        font.weight: Font.DemiBold
+                                    }
+                                }
+                                Item { Layout.fillWidth: true }
+                                M3Icon { visible: sel; name: "check"; iconColor: readerRoot.theme.primary; width: 15; height: 15 }
+                            }
+
+                            Text {
+                                text: modelData.desc
+                                color: sel ? readerRoot.theme.onSecondaryContainer : readerRoot.theme.onSurfaceVariant
+                                font.pixelSize: 11
+                                wrapMode: Text.WordWrap
+                                Layout.fillWidth: true
+                            }
+                        }
+
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: readerRoot.ttsSetupEngine = modelData.id
+                        }
+                    }
+                }
+
+                // Reading Speed Slider (0.75x - 2.0x)
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 4
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Text { text: qsTr("Reading speed"); color: readerRoot.theme.onSurface; font.pixelSize: 13; font.weight: Font.DemiBold; Layout.fillWidth: true }
+                        Text { text: readerRoot.formatTtsRateLabel(readerRoot.ttsSetupRate); color: readerRoot.theme.primary; font.pixelSize: 12; font.weight: Font.DemiBold }
+                    }
+                    Slider {
+                        Layout.fillWidth: true
+                        from: 0.75
+                        to: 2.0
+                        stepSize: 0.05
+                        value: readerRoot.ttsSetupRate
+                        onMoved: readerRoot.ttsSetupRate = Math.round(value * 20) / 20
+                    }
+                }
+
+                // Footer Actions
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 10
+
+                    Item { Layout.fillWidth: true }
+
+                    Rectangle {
+                        implicitWidth: cancelSetupTxt.implicitWidth + 28
+                        implicitHeight: 42
+                        radius: 21
+                        color: cancelSetupArea.pressed ? readerRoot.theme.surfaceHigh : "transparent"
+                        Text { id: cancelSetupTxt; anchors.centerIn: parent; text: qsTr("Cancel"); color: readerRoot.theme.onSurfaceVariant; font.pixelSize: 13; font.weight: Font.Medium }
+                        MouseArea { id: cancelSetupArea; anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: ttsSetupPopup.close() }
+                    }
+
+                    Rectangle {
+                        implicitWidth: saveSetupTxt.implicitWidth + 32
+                        implicitHeight: 42
+                        radius: 21
+                        color: readerRoot.theme.primary
+                        Text { id: saveSetupTxt; anchors.centerIn: parent; text: qsTr("Save & Start"); color: readerRoot.theme.onPrimary; font.pixelSize: 13; font.weight: Font.DemiBold }
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                readerRoot.settings.ttsConfigured = true
+                                readerRoot.settings.ttsEngine = readerRoot.ttsSetupEngine
+                                readerRoot.settings.ttsRate = readerRoot.ttsSetupRate
+                                if (readerRoot.ttsSetupEngine === "system") {
+                                    readerRoot.settings.ttsVoiceId = ""
+                                } else if (readerRoot.ttsSetupEngine === "piper") {
+                                    readerRoot.settings.ttsVoiceId = "piper:en_US-lessac-medium"
+                                } else {
+                                    readerRoot.settings.ttsVoiceId = "kokoro:af_heart"
+                                }
+                                ttsSetupPopup.close()
+                                readerRoot.startTtsForCurrentPage(false)
+                            }
                         }
                     }
                 }

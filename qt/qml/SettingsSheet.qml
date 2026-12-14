@@ -257,11 +257,11 @@ Popup {
             }
         }
 
-        // Material 3 Segmented 4-Tab Pill Bar (proportional widths so "Appearance" NEVER clips!)
+        // Material 3 Segmented 5-Tab Pill Bar (proportional widths so every label stays crisp on phones)
         Item {
             Layout.fillWidth: true
-            Layout.leftMargin: settingsSheet.isMobile ? 16 : 24
-            Layout.rightMargin: settingsSheet.isMobile ? 16 : 24
+            Layout.leftMargin: settingsSheet.isMobile ? 12 : 24
+            Layout.rightMargin: settingsSheet.isMobile ? 12 : 24
             Layout.bottomMargin: 14
             implicitHeight: 46
 
@@ -282,6 +282,7 @@ Popup {
                             { id: "appearance", label: qsTr("Appearance") },
                             { id: "typography", label: qsTr("Fonts") },
                             { id: "layout", label: qsTr("Layout") },
+                            { id: "tts", label: qsTr("TTS") },
                             { id: "about", label: qsTr("About") }
                         ]
 
@@ -291,8 +292,8 @@ Popup {
 
                             Layout.fillHeight: true
                             Layout.fillWidth: true
-                            Layout.minimumWidth: tabText.implicitWidth + 18
-                            Layout.preferredWidth: tabText.implicitWidth + 24
+                            Layout.minimumWidth: tabText.implicitWidth + (settingsSheet.isMobile ? 12 : 18)
+                            Layout.preferredWidth: tabText.implicitWidth + (settingsSheet.isMobile ? 16 : 22)
                             radius: 19
                             color: selected ? settingsSheet.theme.secondaryContainer : "transparent"
 
@@ -303,7 +304,7 @@ Popup {
                                 anchors.centerIn: parent
                                 text: modelData.label
                                 color: selected ? settingsSheet.theme.onSecondaryContainer : settingsSheet.theme.onSurfaceVariant
-                                font.pixelSize: settingsSheet.isMobile ? 12 : 13
+                                font.pixelSize: settingsSheet.isMobile ? 11 : 13
                                 font.weight: selected ? Font.DemiBold : Font.Medium
                             }
 
@@ -1198,7 +1199,264 @@ Popup {
                     }
                 }
 
-                // === TAB 4: ABOUT (4-row clickable column expanding full-page) ===
+                // === TAB 4: OFFLINE TEXT-TO-SPEECH (TTS) ===
+                ColumnLayout {
+                    visible: settingsSheet.activeTab === "tts"
+                    Layout.fillWidth: true
+                    spacing: 16
+
+                    // Offline Privacy Callout
+                    Rectangle {
+                        Layout.fillWidth: true
+                        implicitHeight: ttsPrivacyRow.implicitHeight + 24
+                        radius: 18
+                        color: settingsSheet.theme.primaryContainer
+                        border.width: 1
+                        border.color: settingsSheet.theme.primary
+
+                        RowLayout {
+                            id: ttsPrivacyRow
+                            anchors.fill: parent
+                            anchors.margins: 12
+                            spacing: 10
+
+                            M3Icon {
+                                name: "shield"
+                                iconColor: settingsSheet.theme.onPrimaryContainer
+                                width: 20
+                                height: 20
+                                Layout.alignment: Qt.AlignTop
+                            }
+
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 3
+
+                                Text {
+                                    text: qsTr("100% Offline — No audio leaves this device")
+                                    color: settingsSheet.theme.onPrimaryContainer
+                                    font.pixelSize: 13
+                                    font.weight: Font.DemiBold
+                                    wrapMode: Text.WordWrap
+                                    Layout.fillWidth: true
+                                }
+
+                                Text {
+                                    text: qsTr("Speech synthesis runs strictly on your device using Android / OS built-in TTS by default, or local Piper and Kokoro neural models. PDF pages use the built-in local text extractor.")
+                                    color: settingsSheet.theme.onPrimaryContainer
+                                    opacity: 0.85
+                                    font.pixelSize: 11
+                                    lineHeight: 1.35
+                                    wrapMode: Text.WordWrap
+                                    Layout.fillWidth: true
+                                }
+                            }
+                        }
+                    }
+
+                    // Voice Model Selector
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+
+                        Text {
+                            text: qsTr("Voice Model")
+                            color: settingsSheet.theme.onSurface
+                            font.pixelSize: 14
+                            font.weight: Font.DemiBold
+                        }
+
+                        Repeater {
+                            model: [
+                                {
+                                    id: "system",
+                                    name: qsTr("Android / OS Built-in TTS"),
+                                    badge: qsTr("Default · Instant"),
+                                    desc: qsTr("Uses your device’s native offline speech synthesizer with zero extra downloads.")
+                                },
+                                {
+                                    id: "piper",
+                                    name: qsTr("Piper Neural (Offline)"),
+                                    badge: qsTr("Fast Neural"),
+                                    desc: qsTr("Fast on-device VITS neural voice models stored locally in %1/piper.").arg(ttsManager.modelsDirectory)
+                                },
+                                {
+                                    id: "kokoro",
+                                    name: qsTr("Kokoro-82M (Offline)"),
+                                    badge: qsTr("Studio Neural"),
+                                    desc: qsTr("Expressive 82M on-device neural voice models stored locally in %1/kokoro.").arg(ttsManager.modelsDirectory)
+                                }
+                            ]
+
+                            delegate: Rectangle {
+                                required property var modelData
+                                readonly property bool sel: settingsSheet.settings.ttsEngine === modelData.id
+                                Layout.fillWidth: true
+                                implicitHeight: engCol.implicitHeight + 22
+                                radius: 18
+                                color: sel ? settingsSheet.theme.secondaryContainer : settingsSheet.theme.surfaceLow
+                                border.width: sel ? 1.5 : 1
+                                border.color: sel ? settingsSheet.theme.primary : settingsSheet.theme.outlineVariant
+
+                                ColumnLayout {
+                                    id: engCol
+                                    anchors.fill: parent
+                                    anchors.margins: 12
+                                    spacing: 4
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 8
+
+                                        Text {
+                                            text: modelData.name
+                                            color: sel ? settingsSheet.theme.onSecondaryContainer : settingsSheet.theme.onSurface
+                                            font.pixelSize: 13
+                                            font.weight: Font.DemiBold
+                                        }
+
+                                        Rectangle {
+                                            implicitWidth: badgeLbl.implicitWidth + 12
+                                            implicitHeight: 20
+                                            radius: 10
+                                            color: modelData.id === "system" ? settingsSheet.theme.primary : settingsSheet.theme.surfaceHighest
+
+                                            Text {
+                                                id: badgeLbl
+                                                anchors.centerIn: parent
+                                                text: modelData.badge
+                                                color: modelData.id === "system" ? settingsSheet.theme.onPrimary : settingsSheet.theme.onSurfaceVariant
+                                                font.pixelSize: 10
+                                                font.weight: Font.DemiBold
+                                            }
+                                        }
+
+                                        Item { Layout.fillWidth: true }
+
+                                        M3Icon {
+                                            visible: sel
+                                            name: "check"
+                                            iconColor: settingsSheet.theme.primary
+                                            width: 16
+                                            height: 16
+                                        }
+                                    }
+
+                                    Text {
+                                        text: modelData.desc
+                                        color: sel ? settingsSheet.theme.onSecondaryContainer : settingsSheet.theme.onSurfaceVariant
+                                        opacity: 0.88
+                                        font.pixelSize: 11
+                                        lineHeight: 1.3
+                                        wrapMode: Text.WordWrap
+                                        Layout.fillWidth: true
+                                    }
+                                }
+
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: {
+                                        settingsSheet.settings.ttsEngine = modelData.id
+                                        settingsSheet.settings.ttsConfigured = true
+                                        if (modelData.id === "system") {
+                                            settingsSheet.settings.ttsVoiceId = ""
+                                        } else if (modelData.id === "piper") {
+                                            settingsSheet.settings.ttsVoiceId = "piper:en_US-lessac-medium"
+                                        } else {
+                                            settingsSheet.settings.ttsVoiceId = "kokoro:af_heart"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Reading Speed (0.75x - 2.0x)
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 6
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Text {
+                                text: qsTr("Reading speed")
+                                color: settingsSheet.theme.onSurface
+                                font.pixelSize: 14
+                                font.weight: Font.DemiBold
+                                Layout.fillWidth: true
+                            }
+                            Text {
+                                text: Number(settingsSheet.settings.ttsRate).toFixed(2).replace(/\.?0+$/, function(m) { return m === ".00" ? ".0" : ""; }) + "×"
+                                color: settingsSheet.theme.primary
+                                font.pixelSize: 13
+                                font.weight: Font.DemiBold
+                            }
+                        }
+
+                        Slider {
+                            Layout.fillWidth: true
+                            from: 0.75
+                            to: 2.0
+                            stepSize: 0.05
+                            value: Number(settingsSheet.settings.ttsRate)
+                            onMoved: {
+                                var rounded = Math.round(value * 20) / 20
+                                settingsSheet.settings.ttsRate = rounded
+                                ttsManager.updateRate(rounded)
+                            }
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Text { text: "0.75×"; color: settingsSheet.theme.onSurfaceVariant; font.pixelSize: 11 }
+                            Item { Layout.fillWidth: true }
+                            Text { text: "1.0×"; color: settingsSheet.theme.onSurfaceVariant; font.pixelSize: 11 }
+                            Item { Layout.fillWidth: true }
+                            Text { text: "1.5×"; color: settingsSheet.theme.onSurfaceVariant; font.pixelSize: 11 }
+                            Item { Layout.fillWidth: true }
+                            Text { text: "2.0×"; color: settingsSheet.theme.onSurfaceVariant; font.pixelSize: 11 }
+                        }
+                    }
+
+                    // Auto-advance & Reset setup
+                    Rectangle {
+                        Layout.fillWidth: true
+                        implicitHeight: ttsSwitchCol.implicitHeight + 8
+                        radius: 20
+                        color: settingsSheet.theme.surfaceLow
+
+                        ColumnLayout {
+                            id: ttsSwitchCol
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            anchors.leftMargin: 16
+                            anchors.rightMargin: 16
+                            anchors.topMargin: 4
+                            spacing: 0
+
+                            M3SwitchRow {
+                                theme: settingsSheet.theme
+                                label: qsTr("Continuous auto-advance")
+                                description: qsTr("Automatically turn to the next page and continue reading aloud when a page finishes.")
+                                checked: settingsSheet.settings.ttsAutoAdvance
+                                onToggled: function(v) { settingsSheet.settings.ttsAutoAdvance = v }
+                            }
+
+                            M3SwitchRow {
+                                theme: settingsSheet.theme
+                                label: qsTr("Skip initial setup popup")
+                                description: qsTr("Turn off to show the offline voice setup popup again when tapping the reader TTS button.")
+                                checked: settingsSheet.settings.ttsConfigured
+                                showDivider: false
+                                onToggled: function(v) { settingsSheet.settings.ttsConfigured = v }
+                            }
+                        }
+                    }
+                }
+
+                // === TAB 5: ABOUT (4-row clickable column expanding full-page) ===
                 Rectangle {
                     visible: settingsSheet.activeTab === "about"
                     Layout.fillWidth: true

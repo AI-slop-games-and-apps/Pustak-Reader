@@ -31,6 +31,11 @@ export const DEFAULT_READER_SETTINGS: ReaderSettings = {
   pdfPositionLocked: false,
   pdfPanX: 0,
   pdfPanY: 0,
+  ttsConfigured: false,
+  ttsEngine: 'system',
+  ttsVoiceId: '',
+  ttsRate: 1.0,
+  ttsAutoAdvance: true,
 };
 
 /**

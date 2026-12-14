@@ -18,6 +18,8 @@ export type PageMarginPreset = 'compact' | 'standard' | 'wide';
 
 export type HighlightColor = 'amber' | 'mint' | 'sky' | 'rose';
 
+export type TtsEngineId = 'system' | 'piper' | 'kokoro';
+
 export interface BookPage {
   pageNumber: number;
   chapterTitle: string;
@@ -119,6 +121,11 @@ export interface ReaderSettings {
   pdfPositionLocked: boolean;
   pdfPanX: number; // Normalized pan offset relative to viewport width
   pdfPanY: number; // Normalized pan offset relative to viewport height
+  ttsConfigured: boolean;
+  ttsEngine: TtsEngineId;
+  ttsVoiceId: string;
+  ttsRate: number; // 0.75 - 2.0
+  ttsAutoAdvance: boolean;
 }
 
 export interface StoragePolicyResult {

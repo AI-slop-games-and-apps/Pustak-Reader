@@ -653,6 +653,43 @@ int BookManager::pdfPageCount(const QString &bookId) {
     return 0;
 }
 
+QString BookManager::extractPageTextForTts(const QString &bookId, int pageIndex) {
+    if (bookId.isEmpty() || pageIndex < 0) return {};
+
+    for (const auto &book : m_books) {
+        if (book.id != bookId) continue;
+
+        if (book.format == QStringLiteral("pdf")) {
+            // 1) Prefer Poppler-Qt6 native per-page text extraction when available
+            const QString popplerText = PdfRenderProvider::extractPageText(book.storedPath, pageIndex).trimmed();
+            if (!popplerText.isEmpty()) {
+                return popplerText;
+            }
+            // 2) Fallback to existing built-in C++ EbookParser PDF text extractor
+            const QStringList pages = loadBookPages(bookId);
+            if (pageIndex < pages.size()) {
+                const QString candidate = pages.at(pageIndex).trimmed();
+                const bool isPlaceholder =
+                    candidate.startsWith(QStringLiteral("Rendered PDF Page"), Qt::CaseInsensitive) ||
+                    candidate.startsWith(QStringLiteral("No extractable text"), Qt::CaseInsensitive) ||
+                    candidate.startsWith(QStringLiteral("Unable to extract"), Qt::CaseInsensitive);
+                if (!candidate.isEmpty() && !isPlaceholder) {
+                    return candidate;
+                }
+            }
+            // Empty string signals image-only / scanned PDF page
+            return {};
+        }
+
+        const QStringList pages = loadBookPages(bookId);
+        if (pageIndex >= 0 && pageIndex < pages.size()) {
+            return pages.at(pageIndex).trimmed();
+        }
+        return {};
+    }
+    return {};
+}
+
 QString BookManager::addHighlight(
     const QString &bookId,
     int pageNumber,

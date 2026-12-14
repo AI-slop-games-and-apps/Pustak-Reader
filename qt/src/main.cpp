@@ -7,6 +7,7 @@
 #include "NotesManager.h"
 #include "PdfRenderProvider.h"
 #include "ThemeManager.h"
+#include "TtsManager.h"
 
 int main(int argc, char *argv[]) {
     QGuiApplication app(argc, argv);
@@ -21,11 +22,13 @@ int main(int argc, char *argv[]) {
 
     BookManager bookManager;
     NotesManager notesManager;
+    TtsManager ttsManager;
 
     QQmlApplicationEngine engine;
     engine.addImageProvider(QStringLiteral("pdfpage"), new PdfRenderProvider());
     engine.rootContext()->setContextProperty(QStringLiteral("bookManager"), &bookManager);
     engine.rootContext()->setContextProperty(QStringLiteral("notesManager"), &notesManager);
+    engine.rootContext()->setContextProperty(QStringLiteral("ttsManager"), &ttsManager);
 
     const QUrl url(QStringLiteral("qrc:/qt/qml/PustakReader/qml/Main.qml"));
     QObject::connect(

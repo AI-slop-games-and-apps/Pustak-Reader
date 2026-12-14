@@ -197,6 +197,23 @@ QImage PdfRenderProvider::renderPage(const QString &filePath, int pageIndex, int
 #endif
 }
 
+QString PdfRenderProvider::extractPageText(const QString &filePath, int pageIndex) {
+    if (filePath.isEmpty() || pageIndex < 0) return {};
+
+#if defined(PUSTAK_HAS_POPPLER_QT6) && !defined(Q_OS_ANDROID)
+    QMutexLocker lock(&pdfMutex());
+    Poppler::Document *doc = ensurePopplerDocumentLocked(filePath);
+    if (!doc || pageIndex >= doc->numPages()) return {};
+    std::unique_ptr<Poppler::Page> page(doc->page(pageIndex));
+    if (!page) return {};
+    return page->text(QRectF()).trimmed();
+#else
+    Q_UNUSED(filePath);
+    Q_UNUSED(pageIndex);
+    return {};
+#endif
+}
+
 QImage PdfRenderProvider::requestImage(const QString &id, QSize *size, const QSize &requestedSize) {
     // Expected id formats:
     //   "<pageIndex>/<targetWidth>/<percentEncodedFilePath>"

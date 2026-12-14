@@ -6,6 +6,7 @@ import {
   resolveThemeModeSelection,
 } from '../lib/systemPalette';
 import { AboutDetailPage, type AboutSectionId } from './AboutDetailPage';
+import { TtsSettingsPanel } from './TtsSettingsPanel';
 import type {
   MobileBooksPerRow,
   PageAnimationStyle,
@@ -27,7 +28,7 @@ interface SettingsModalProps {
   onUpdateSettings: (patch: Partial<ReaderSettings>) => void;
 }
 
-type SettingsTab = 'appearance' | 'typography' | 'layout' | 'about';
+type SettingsTab = 'appearance' | 'typography' | 'layout' | 'tts' | 'about';
 
 const THEME_MODE_OPTIONS: Array<{ id: ThemeMode; label: string }> = [
   { id: 'system', label: 'System' },
@@ -238,6 +239,7 @@ export function SettingsModal({
     { id: 'appearance', label: 'Appearance' },
     { id: 'typography', label: 'Fonts' },
     { id: 'layout', label: 'Layout' },
+    { id: 'tts', label: 'TTS' },
     { id: 'about', label: 'About' },
   ];
 
@@ -366,7 +368,7 @@ export function SettingsModal({
                   role="tab"
                   aria-selected={selected}
                   onClick={() => setActiveTab(tab.id)}
-                  className={`flex-auto min-h-[38px] rounded-full px-3 sm:px-4 text-center text-xs sm:text-sm font-medium whitespace-nowrap transition-colors ${
+                  className={`flex-auto min-h-[38px] rounded-full px-2 sm:px-3.5 text-center text-[11px] sm:text-sm font-medium whitespace-nowrap transition-colors ${
                     selected
                       ? 'bg-[var(--m3-secondary-container)] text-[var(--m3-on-secondary-container)] font-semibold'
                       : 'text-[var(--m3-on-surface-variant)] hover:text-[var(--m3-on-surface)]'
@@ -853,6 +855,13 @@ export function SettingsModal({
                 </div>
               </div>
             </>
+          )}
+
+          {activeTab === 'tts' && (
+            <TtsSettingsPanel
+              settings={settings}
+              onUpdateSettings={onUpdateSettings}
+            />
           )}
 
           {activeTab === 'about' && (

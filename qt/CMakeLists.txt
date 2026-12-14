@@ -22,6 +22,8 @@ qt_add_executable(pustak-reader
     src/BookManager.cpp
     src/NotesManager.h
     src/NotesManager.cpp
+    src/TtsManager.h
+    src/TtsManager.cpp
 )
 
 qt_add_qml_module(pustak-reader

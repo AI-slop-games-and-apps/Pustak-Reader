@@ -65,6 +65,11 @@ ApplicationWindow {
         property string pageMargins: "standard"
         property real brightness: 1.0
         property int mobileBooksPerRow: 1
+        property bool ttsConfigured: false
+        property string ttsEngine: "system"
+        property string ttsVoiceId: ""
+        property real ttsRate: 1.0
+        property bool ttsAutoAdvance: true
     }
 
     ThemePalette {

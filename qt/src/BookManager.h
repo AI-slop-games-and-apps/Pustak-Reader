@@ -82,6 +82,7 @@ public:
     Q_INVOKABLE QVariantMap getBookById(const QString &bookId) const;
     Q_INVOKABLE QStringList loadBookPages(const QString &bookId);
     Q_INVOKABLE int pdfPageCount(const QString &bookId);
+    Q_INVOKABLE QString extractPageTextForTts(const QString &bookId, int pageIndex);
 
     Q_INVOKABLE QString addHighlight(const QString &bookId, int pageNumber, const QString &excerpt, const QString &color, int startOffset = -1, int endOffset = -1);
     Q_INVOKABLE void updateHighlight(const QString &highlightId, int startOffset, int endOffset, const QString &excerpt, const QString &color);
