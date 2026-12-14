@@ -168,11 +168,6 @@ Item {
         ttsManager.updateRate(next)
     }
 
-    Component.onDestruction: {
-        ttsAutoAdvancePending = false
-        ttsManager.stop()
-    }
-
     Connections {
         target: ttsManager
         function onPagePlaybackFinished() {
@@ -187,13 +182,6 @@ Item {
             } else {
                 readerRoot.ttsBarVisible = false
             }
-        }
-    }
-
-    onCurrentPageChanged: {
-        if (ttsAutoAdvancePending) {
-            ttsAutoAdvancePending = false
-            startTtsForCurrentPage(true)
         }
     }
 
@@ -650,12 +638,17 @@ Item {
     }
 
     Component.onDestruction: {
+        ttsAutoAdvancePending = false
+        ttsManager.stop()
         if (pageRestoreCompleted && book && book.bookId) {
             bookManager.updateProgress(book.bookId, currentPage)
         }
     }
 
     onBookChanged: {
+        ttsAutoAdvancePending = false
+        ttsBarVisible = false
+        ttsManager.stop()
         refreshBookmarks()
         refreshHighlights()
         clearActiveSelection()
@@ -669,6 +662,10 @@ Item {
     onCurrentPageChanged: {
         clearActiveSelection()
         requestHighlightRepaint()
+        if (ttsAutoAdvancePending) {
+            ttsAutoAdvancePending = false
+            startTtsForCurrentPage(true)
+        }
     }
 
     onUseDirectPdfChanged: {

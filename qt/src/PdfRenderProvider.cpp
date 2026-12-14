@@ -2,6 +2,7 @@
 
 #include <QMutex>
 #include <QMutexLocker>
+#include <QRectF>
 #include <QUrl>
 #include <QtGlobal>
 

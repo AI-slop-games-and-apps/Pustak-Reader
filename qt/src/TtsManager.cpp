@@ -522,7 +522,7 @@ void TtsManager::startNextLinuxChunk() {
 
         // Direct espeak-ng output if no wav player found
         m_genProgressTimer.stop();
-        const double prog = static_cast<double>(m_chunkIndex) / static_cast<double>(qMax(1, m_pendingChunks.size()));
+        const double prog = static_cast<double>(m_chunkIndex) / static_cast<double>(qMax<qsizetype>(1, m_pendingChunks.size()));
         setState(QStringLiteral("playing"), prog, QStringLiteral("Reading %1").arg(m_activePageLabel));
         args << chunkText;
         m_playProcess = new QProcess(this);
@@ -543,7 +543,7 @@ void TtsManager::startNextLinuxChunk() {
     // 4) Speech Dispatcher fallback on Linux/Droidian
     if (!spdBin.isEmpty()) {
         m_genProgressTimer.stop();
-        const double prog = static_cast<double>(m_chunkIndex) / static_cast<double>(qMax(1, m_pendingChunks.size()));
+        const double prog = static_cast<double>(m_chunkIndex) / static_cast<double>(qMax<qsizetype>(1, m_pendingChunks.size()));
         setState(QStringLiteral("playing"), prog, QStringLiteral("Reading %1").arg(m_activePageLabel));
         const int spdRate = qBound(-50, qRound((m_activeRate - 1.0) * 100.0), 100);
         m_playProcess = new QProcess(this);
@@ -581,7 +581,7 @@ void TtsManager::launchAudioPlayback(const QString &wavPath) {
     }
 
     m_genProgressTimer.stop();
-    const double prog = static_cast<double>(m_chunkIndex) / static_cast<double>(qMax(1, m_pendingChunks.size()));
+    const double prog = static_cast<double>(m_chunkIndex) / static_cast<double>(qMax<qsizetype>(1, m_pendingChunks.size()));
     setState(QStringLiteral("playing"), prog, QStringLiteral("Reading %1").arg(m_activePageLabel));
 
     m_playProcess = new QProcess(this);
